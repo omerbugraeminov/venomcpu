@@ -1,0 +1,69 @@
+"""Venom32 derleme betigi (Windows / Linux / Mac).
+
+Kullanim:
+    python sw/build.py sw/examples/echo.c    -> sw/build/echo.bin
+    python sw/build.py boot                  -> bootloader + sw/build/boot_hex/program0..3.hex
+
+Gerekli: LLVM (clang, ld.lld, llvm-objcopy).  Windows'ta kurulum:  winget install LLVM.LLVM
+"""
+import os, shutil, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+B = os.path.join(HERE, "build")
+FLAGS = ["--target=riscv32", "-march=rv32ima_zicsr_zifencei_zba_zbb_zbs",
+         "-mabi=ilp32", "-mno-relax", "-nostdlib", "-static", "-fuse-ld=lld"]
+
+
+def find(tool):
+    p = shutil.which(tool)
+    if p:
+        return p
+    for d in (r"C:\Program Files\LLVM\bin", r"C:\Program Files (x86)\LLVM\bin"):
+        q = os.path.join(d, tool + ".exe")
+        if os.path.exists(q):
+            return q
+    sys.exit(f"'{tool}' bulunamadi. LLVM kurulu mu?  (Windows: winget install LLVM.LLVM)")
+
+
+def run(cmd):
+    r = subprocess.run(cmd)
+    if r.returncode:
+        sys.exit("Derleme hatasi.")
+
+
+def mkhex(binpath, outdir):
+    d = open(binpath, "rb").read()
+    d += b"\0" * (65536 - len(d))
+    os.makedirs(outdir, exist_ok=True)
+    for k in range(4):
+        with open(os.path.join(outdir, f"program{k}.hex"), "w") as f:
+            f.write("\n".join("%02x" % d[i + k] for i in range(0, 65536, 4)) + "\n")
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    clang, objcopy = find("clang"), find("llvm-objcopy")
+    os.makedirs(B, exist_ok=True)
+    if sys.argv[1] == "boot":
+        elf, bin_ = os.path.join(B, "boot.elf"), os.path.join(B, "boot.bin")
+        run([clang, *FLAGS, "-T", os.path.join(HERE, "boot", "boot.ld"),
+             os.path.join(HERE, "boot", "boot.S"), "-o", elf])
+        run([objcopy, "-O", "binary", elf, bin_])
+        mkhex(bin_, os.path.join(B, "boot_hex"))
+        print(f"bootloader: {os.path.getsize(bin_)} bayt -> {os.path.join(B, 'boot_hex')}")
+        return
+    src = sys.argv[1]
+    name = os.path.splitext(os.path.basename(src))[0]
+    lib = os.path.join(HERE, "lib")
+    elf, bin_ = os.path.join(B, name + ".elf"), os.path.join(B, name + ".bin")
+    run([clang, *FLAGS, "-O2", "-ffreestanding", "-fno-builtin", "-I", lib,
+         "-T", os.path.join(lib, "link.ld"),
+         os.path.join(lib, "crt0.S"), os.path.join(lib, "venom.c"), src, "-o", elf])
+    run([objcopy, "-O", "binary", elf, bin_])
+    print(f"{name}: {os.path.getsize(bin_)} bayt -> {bin_}")
+    print(f"Yuklemek icin:  python sw/tools/venomload.py COM4 {os.path.relpath(bin_)}")
+
+
+if __name__ == "__main__":
+    main()
