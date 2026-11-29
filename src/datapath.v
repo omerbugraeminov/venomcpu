@@ -5,7 +5,10 @@ module datapath(
     output [7:0] r1,
     input ubusy,
     output usend,
-    output [7:0] udata
+    output [7:0] udata,
+    input [7:0] rxdata,
+    input rxready,
+    output rxclear
 );
     reg exbranch;
     reg exjal;
@@ -56,6 +59,7 @@ module datapath(
     reg [2:0] laf3;
     reg laload;
     reg lauart;
+    reg larx;
     reg [31:0] wbdata;
     reg [4:0] wbreg;
     reg wbenable;
@@ -105,6 +109,7 @@ module datapath(
                 (memwbsel == 2'b11) ? mempc4 : memalu;
     assign usend = memstore && (memalu == 32'hFFF0);
     assign udata = memA[7:0];
+    assign rxclear = laload && larx && laenable;
     pcounter pcmodule(
         .address(flush ? redirpc : predtarget),
         .pc(pc),
@@ -263,7 +268,7 @@ module datapath(
         .ispoly(ispoly)
     );
     wire [31:0] loaddata;
-    assign lafinal = laload ? (lauart ? {31'd0, ubusy} : loaddata) : ladata;
+    assign lafinal = laload ? (lauart ? {30'd0, rxready, ubusy} : larx ? {24'd0, rxdata} : loaddata) : ladata;
     lsu lsu(
         .clk(clk),
         .address(memalu),
@@ -366,6 +371,7 @@ module datapath(
         laf3 <= memf3;
         laload <= (memwbsel == 2'b01);
         lauart <= (memalu == 32'hFFF0);
+        larx <= (memalu == 32'hFFF4);
         if (reset)
         laenable <= 0;
         else 

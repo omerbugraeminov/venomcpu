@@ -2,12 +2,16 @@ module top(
     input clk,
     input btn,
     output [5:0] led,
-    output tx
+    output tx,
+    input rx
     );
     wire [7:0] r1;
     wire [7:0] udata;
     wire usend;
     wire ubusy;
+    wire [7:0] rxdata;
+    wire rxready;
+    wire rxclear;
     wire cpuclk;
 
     // 27 MHz -> 70.2 MHz
@@ -23,15 +27,26 @@ module top(
     .r1(r1),
     .ubusy(ubusy),
     .usend(usend),
-    .udata(udata)
+    .udata(udata),
+    .rxdata(rxdata),
+    .rxready(rxready),
+    .rxclear(rxclear)
 );
-    uart uart(
+    uarttx uarttx(
     .clk(cpuclk),
     .reset(btn),
     .send(usend),
     .data(udata),
     .tx(tx),
     .busy(ubusy)
+);
+    uartrx uartrx(
+    .clk(cpuclk),
+    .reset(btn),
+    .rx(rx),
+    .clear(rxclear),
+    .data(rxdata),
+    .ready(rxready)
 );
     assign led = ~r1[5:0];
 

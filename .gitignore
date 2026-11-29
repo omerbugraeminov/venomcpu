@@ -7,3 +7,9 @@ impl/
 Thumbs.db
 *.swp
 *_tmp.v
+
+# yazilim derleme ciktilari (python sw/build.py ile yeniden uretilir)
+sw/build/
+__pycache__/
+*.pyc
+*.elf
