@@ -84,81 +84,31 @@ module alu(
 
     slowres = 32'd0;
     case(op)
-    ALUSH1ADD: begin
-    slowres = (a << 1) + b;
-    end
-    ALUSH2ADD: begin    
-    slowres = (a << 2)+ b;
-    end
-    ALUSH3ADD: begin
-    slowres = (a << 3) + b;
-    end
-    ALUBSET: begin
-    slowres = a | (1<< b[4:0]);
-    end
-    ALUBCLR: begin
-    slowres = a & ~(1 << b[4:0]);
-    end
-    ALUBINV: begin
-    slowres = a ^(1 << b[4:0]);
-    end
-    ALUBEXT: begin
-    slowres = (a >> b[4:0]) &1;
-    end
-    ALUANDN: begin
-    slowres = a & (~b);
-    end
-    ALUORN: begin
-    slowres = a|~b;
-    end
-    ALUXNOR: begin
-    slowres = ~(a^b);
-    end
-    ALUMIN: begin
-    slowres = ($signed(a)<$signed(b)) ? a:b;
-    end
-    ALUMINU: begin
-    slowres = (a<b) ? a:b;
-    end
-    ALUMAX: begin
-    slowres = ($signed(a)>$signed(b)) ? a:b;
-    end
-    ALUMAXU: begin
-    slowres = (a>b) ? a:b;
-    end
-    ALUZEXTH: begin
-    slowres = {16'd0, a[15:0]};
-    end
-    ALUROL: begin
-    slowres = (a << b[4:0]) | (a>>(32-b[4:0]));
-    end
-    ALUROR: begin
-    slowres = (a >> b[4:0])|  (a<<(32-b[4:0]));
-    end
-    ALURORI: begin
-    slowres = (a >> b[4:0])|  (a<<(32-b[4:0]));
-    end
-    ALUREV8: begin
-    slowres = {a[7:0], a[15:8], a[23:16], a[31:24]};
-    end
-    ALUORCB: begin
-    slowres = {{8{|a[31:24]}}, {8{|a[23:16]}}, {8{|a[15:8]}}, {8{|a[7:0]}}};
-    end
-    ALUSEXTH: begin
-    slowres = {{16{a[15]}}, a[15:0]};
-    end
-    ALUSEXTB: begin
-    slowres = {{24{a[7]}}, a[7:0]}; 
-    end
-    ALUCLZ: begin
-    slowres = {26'd0, clzv};
-    end
-    ALUCTZ: begin
-    slowres = {26'd0, ctzv};
-    end
-    ALUCPOP: begin
-    slowres = {26'd0, cpopv};
-    end
+    ALUSH1ADD: slowres = (a << 1) + b;
+    ALUSH2ADD: slowres = (a << 2)+ b;
+    ALUSH3ADD: slowres = (a << 3) + b;
+    ALUBSET: slowres = a | (1<< b[4:0]);
+    ALUBCLR: slowres = a & ~(1 << b[4:0]);
+    ALUBINV: slowres = a ^(1 << b[4:0]);
+    ALUBEXT: slowres = (a >> b[4:0]) &1;
+    ALUANDN: slowres = a & (~b);
+    ALUORN: slowres = a|~b;
+    ALUXNOR: slowres = ~(a^b);
+    ALUMIN: slowres = ($signed(a)<$signed(b)) ? a:b;
+    ALUMINU: slowres = (a<b) ? a:b;
+    ALUMAX: slowres = ($signed(a)>$signed(b)) ? a:b;
+    ALUMAXU: slowres = (a>b) ? a:b;
+    ALUZEXTH: slowres = {16'd0, a[15:0]};
+    ALUROL: slowres = (a << b[4:0]) | (a>>(32-b[4:0]));
+    ALUROR: slowres = (a >> b[4:0])|  (a<<(32-b[4:0]));
+    ALURORI: slowres = (a >> b[4:0])|  (a<<(32-b[4:0]));
+    ALUREV8: slowres = {a[7:0], a[15:8], a[23:16], a[31:24]};
+    ALUORCB: slowres = {{8{|a[31:24]}}, {8{|a[23:16]}}, {8{|a[15:8]}}, {8{|a[7:0]}}};
+    ALUSEXTH: slowres = {{16{a[15]}}, a[15:0]};
+    ALUSEXTB: slowres = {{24{a[7]}}, a[7:0]}; 
+    ALUCLZ: slowres = {26'd0, clzv};
+    ALUCTZ: slowres = {26'd0, ctzv};
+    ALUCPOP: slowres = {26'd0, cpopv};
     endcase
     end
     always @(posedge clk) begin

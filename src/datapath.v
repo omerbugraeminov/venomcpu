@@ -97,7 +97,6 @@ module datapath(
     wire [31:0] mtvecout;
     wire [31:0] mepcout;
     wire extrap = execall || exebreak;
-    wire [31:0] memfwd;
     reg resvalid;
     reg [31:0] resaddr;
     wire scok = memsc && resvalid && (resaddr == memalu);
@@ -105,8 +104,6 @@ module datapath(
     reg [31:0] expc;
     reg [31:0] mempc4;
     reg [2:0] memf3;
-    assign memfwd = (memwbsel == 2'b10) ? memdata :
-                (memwbsel == 2'b11) ? mempc4 : memalu;
     assign usend = memstore && (memalu == 32'hFFF0);
     assign udata = memA[7:0];
     assign rxclear = laload && larx && laenable;
@@ -209,10 +206,16 @@ module datapath(
     wire [31:0] exfwdB;
     assign fwdA = (wbenable && (wbreg == opregA)&& (wbreg != 0)) ? wbdata : reddataA;
     assign fwdB = (wbenable && (wbreg == opregB)&& (wbreg != 0)) ? wbdata : reddataB;
-    reg fwdmemA;
+    reg fwdmemaluA;
+    reg fwdmemdataA;
+    reg fwdmempc4A;
     reg fwdlaA;
     reg fwdwbA;
-    reg fwdmemB;
+    reg fwdmemaluB;
+    reg fwdmemdataB;
+    reg fwdmempc4B;
+    reg fwdnoneA;
+    reg fwdnoneB;
     reg fwdlaB;
     reg fwdwbB;
     wire pipemove;
@@ -223,30 +226,66 @@ module datapath(
     assign nextexregB = pipemove ? opregB: exopregB;
     wire nextmemwen;
     wire [4:0] nextmemreg;
+    wire [1:0] nextmemwbsel;
+    assign nextmemwbsel = pipemove ? exwbsel: memwbsel;
     assign nextmemwen = pipemove ? exwen: (amostall && memwen);
     assign nextmemreg = pipemove ? exout: memout;
     wire nextlawen;
     assign nextlawen = memwen && !amostall && (memwbsel != 2'b01);
+    wire memhitA;
+    wire memhitB;
+    wire lahitA;
+    wire lahitB;
+    wire wbhitA;
+    wire wbhitB;
+    assign memhitA = nextmemwen && (nextmemreg == nextexregA) && (nextexregA != 0);
+    assign memhitB = nextmemwen && (nextmemreg == nextexregB) && (nextexregB != 0);
+    assign lahitA = nextlawen && (memout == nextexregA) && (nextexregA != 0);
+    assign lahitB = nextlawen && (memout == nextexregB) && (nextexregB != 0);
+    assign wbhitA = laenable && (lareg == nextexregA) && (nextexregA != 0);
+    assign wbhitB = laenable && (lareg == nextexregB) && (nextexregB != 0);
     always @(posedge clk) begin
         if (reset) begin
-            fwdmemA <= 0;
+            fwdmemaluA <= 0;
+            fwdmemaluB <= 0;
+            fwdmemdataA <= 0;
+            fwdmemdataB<= 0;
+            fwdmempc4A <= 0;
+            fwdmempc4B <= 0;
             fwdlaA <= 0;
             fwdwbA <= 0;
-            fwdmemB <= 0;
             fwdlaB <= 0;
             fwdwbB <= 0;
+            fwdnoneA <= 1;
+            fwdnoneB <= 1;
         end
         else begin
-            fwdmemA <= nextmemwen && (nextmemreg == nextexregA) && (nextexregA != 0);
-            fwdlaA <= nextlawen && (memout == nextexregA) && (nextexregA != 0);
-            fwdwbA <= laenable && (lareg == nextexregA) && (nextexregA != 0);
-            fwdmemB <= nextmemwen && (nextmemreg == nextexregB) && (nextexregB != 0);
-            fwdlaB <= nextlawen && (memout == nextexregB) && (nextexregB != 0);
-            fwdwbB <= laenable && (lareg == nextexregB) && (nextexregB != 0);
+            fwdmemaluA <= memhitA && !nextmemwbsel[1];
+            fwdmemdataA <= memhitA && (nextmemwbsel == 2'b10);
+            fwdmempc4A <= memhitA && (nextmemwbsel == 2'b11);
+            fwdlaA <= lahitA && !memhitA;
+            fwdwbA <= wbhitA && !memhitA && !lahitA;
+            fwdnoneA <= !memhitA && !lahitA && !wbhitA;
+            fwdmemaluB <= memhitB && !nextmemwbsel[1];
+            fwdmemdataB <= memhitB && (nextmemwbsel == 2'b10);
+            fwdmempc4B <= memhitB && (nextmemwbsel == 2'b11);
+            fwdlaB <= lahitB && !memhitB;
+            fwdwbB <= wbhitB && !memhitB && !lahitB;
+            fwdnoneB <= !memhitB && !lahitB && !wbhitB;
         end
     end
-    assign exfwdA = fwdmemA ? memfwd: (fwdlaA ? ladata: (fwdwbA ? wbdata: exA));
-    assign exfwdB = fwdmemB ? memfwd: (fwdlaB ? ladata: (fwdwbB ? wbdata: exB));
+    assign exfwdA = ({32{fwdmemaluA}}&memalu) |
+                    ({32{fwdmemdataA}}&memdata) |
+                    ({32{fwdmempc4A}}&mempc4) |
+                    ({32{fwdlaA}}&ladata) |
+                    ({32{fwdwbA}}&wbdata) |
+                    ({32{fwdnoneA}}&exA);
+    assign exfwdB = ({32{fwdmemaluB}}&memalu) |
+                    ({32{fwdmemdataB}}&memdata) |
+                    ({32{fwdmempc4B}}&mempc4) |
+                    ({32{fwdlaB}}&ladata) |
+                    ({32{fwdwbB}}&wbdata) |
+                    ({32{fwdnoneB}}&exB);
     assign loadstall = ((exload || exsc) && (exout != 0) && ((exout == opregA) || (exout == opregB))) ||
                    (((memwbsel == 2'b01) || memsc) && memwen && (memout != 0) && ((memout == opregA) || (memout == opregB)));
     wire [31:0] aluresult;
