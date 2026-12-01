@@ -71,6 +71,7 @@ module datapath(
     reg [31:0] exA;
     reg [31:0] exB;
     reg [5:0] exop;
+    reg exispoly;
     reg [31:0] exdata;
     reg [4:0] exout;
     reg exwen;
@@ -90,9 +91,9 @@ module datapath(
     reg [1:0] memwbsel;
     wire [31:0] data;
     wire [31:0] pc;
-    wire polystart = ispoly&&!runi&&!flush;
+    wire polystart = exispoly&&!runi&&!flush;
     wire loadstall;
-    wire stall = (runi ? !aludone : (ispoly&&!flush)) || amostall;
+    wire stall = (runi ? !aludone : (exispoly&&!flush)) || amostall;
     wire [31:0] muxresult;
     wire [31:0] mtvecout;
     wire [31:0] mepcout;
@@ -367,7 +368,7 @@ module datapath(
         if (reset)
             runi <= 1'b0;
         else if (!runi) begin
-                if(ispoly)
+                if(exispoly)
                     runi <= 1'b1;
         end
         else begin
@@ -446,6 +447,7 @@ module datapath(
             examo <= 0;
             exf5 <= 0;
             expred <= 0;
+            exispoly <= 0;
         end
         else if (flush) begin
             exwen <= 0;
@@ -467,6 +469,8 @@ module datapath(
             exf5 <= 0;
             expred <= 0;
             exop <= 0;
+            exispoly <= 0;
+
         end
         else if (loadstall && !stall) begin
             exwen <= 0;
@@ -486,6 +490,7 @@ module datapath(
             examo <= 0;
             exf5 <= 0;
             expred <= 0;
+            exispoly <= 0;
         end     
         else if (!stall) begin
             exA <= fwdA;
@@ -517,6 +522,7 @@ module datapath(
             examo <= amo;
             expred <= idpred;
             exctr <= idctr;
+            exispoly <= (aluop >= 6'd10 && aluop <= 6'd17 || aluop >= 6'd18);
         end
         else begin
             exA <= exfwdA;
