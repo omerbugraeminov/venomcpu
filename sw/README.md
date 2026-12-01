@@ -1,39 +1,39 @@
-# Venom32 yazilim klasoru (sw/)
+# Venom32 software folder (sw/)
 
-C programlarini Venom32'de calistirmak icin gereken her sey.
+Everything you need to run C programs on Venom32.
 
-## Nasil calisir
-1. Kart bir kez **bootloader** ile yuklenir (`src/program0..3.hex` = bootloader).
-2. C programi derlenir -> `build/<isim>.bin`.
-3. `tools/venomload.py` programi UART'tan gonderir, Venom 0x1000'e yazar ve calistirir.
-4. Program bitince (`main` donunce) bootloader'a geri doner. Yeni program gonderebilirsin.
+## How it works
+1. The board is flashed once with the **bootloader** (`src/program0..3.hex` = bootloader).
+2. Your C program is compiled -> `build/<name>.bin`.
+3. `tools/venomload.py` sends the program over UART; Venom writes it to 0x1000 and runs it.
+4. When the program ends (`main` returns), control goes back to the bootloader, so you can send a new program.
 
-## Bellek haritasi
-| Adres | Ne |
+## Memory map
+| Address | What |
 |---|---|
 | 0x0000 - 0x0FFF | bootloader |
-| 0x1000 - 0xEFFF | kullanici programi (en fazla 56 KB) |
-| ... 0xFF00 | yigin (asagi buyur) |
-| 0xFFF0 | UART: yaz = gonder, oku = bit0 TX mesgul, bit1 RX bayt var |
-| 0xFFF4 | UART: oku = gelen bayt |
+| 0x1000 - 0xEFFF | user program (up to 56 KB) |
+| ... 0xFF00 | stack (grows down) |
+| 0xFFF0 | UART: write = send, read = bit0 TX busy, bit1 RX byte ready |
+| 0xFFF4 | UART: read = received byte |
 
-## Derleme
-Bir kez LLVM kur (Windows):  `winget install LLVM.LLVM`  (sonra terminali kapatip ac)
+## Building
+Install LLVM once (Windows):  `winget install LLVM.LLVM`  (then close and reopen the terminal)
 ```
 python sw/build.py sw/examples/echo.c     # -> sw/build/echo.bin
-python sw/build.py boot                   # -> sw/build/boot_hex/program0..3.hex (src/'ye kopyalanir)
+python sw/build.py boot                   # -> sw/build/boot_hex/program0..3.hex (copied to src/)
 ```
-Linux'ta `./build.sh` de ayni isi yapar.
-Derleyici: clang (RISC-V hedefi), `-march=rv32ima_zicsr_zifencei_zba_zbb_zbs`.
+On Linux, `./build.sh` does the same.
+Compiler: clang (RISC-V target), `-march=rv32ima_zicsr_zifencei_zba_zbb_zbs`.
 
-## Yukleme (Windows)
+## Uploading (Windows)
 ```
 pip install pyserial
 python tools/venomload.py COM4 build/echo.bin
 ```
-PuTTY acik olmamali. Kartta reset dugmesi bootloader'i yeniden baslatir.
-PuTTY'den `R` tusuna basmak, bellekteki son programi tekrar calistirir.
+PuTTY must be closed. The reset button on the board restarts the bootloader.
+Pressing `R` in PuTTY runs the last program in memory again.
 
-## Kutuphane (lib/venom.h)
+## Library (lib/venom.h)
 `putc`, `getc`, `kbhit`, `puts`, `printf` (%d %u %x %c %s), `memset`, `memcpy`.
-Not: RX'te tek baytlik yer var; cok hizli gelen baytlar (yapistirma) kaybolabilir.
+Note: RX has a single-byte buffer; bytes that arrive too fast (e.g. pasted text) may be lost.
