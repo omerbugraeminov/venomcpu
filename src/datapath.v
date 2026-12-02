@@ -10,6 +10,9 @@ module datapath(
     input rxready,
     output rxclear
 );
+    wire [31:0] jalrtarget;
+    reg [15:0] idtarget;
+    reg [15:0] extarget;
     reg exbranch;
     reg exjal;
     wire predtaken;
@@ -21,7 +24,7 @@ module datapath(
     reg [1:0] exctr;
     reg redir;
     reg [31:0] redirpc;
-    wire flushnow = (mispred || exjalr || extrap || exmret) && !amostall && !redir;
+    wire flushnow = (mispred || extrap || exmret) && !amostall && !redir;
     wire flush = redir;
     always @(posedge clk) begin
         if(reset)
@@ -123,10 +126,10 @@ module datapath(
         .predtaken(predtaken),
         .predtarget(predtarget),
         .predctr(predctr),
-        .upd((exbranch || exjal) && !stall && !flush),
+        .upd((exbranch || exjal || exjalr) && !stall && !flush),
         .updpc(expc),
         .updtaken(actualtaken),
-        .updtarget(expc + exdata),
+        .updtarget(exjalr ? target : expc + exdata),
         .updctr(exctr)
     );
     wire [31:0] outinsmem;
@@ -137,6 +140,7 @@ module datapath(
     wire [2:0] funct3;
     wire [6:0] funct7;
     wire [4:0] funct5;
+    assign jalrtarget = (exdata + exfwdA) & ~32'd1;
     assign funct5 = funct7[6:2];
     instructions inst(
         .inst(instid),
@@ -384,6 +388,7 @@ module datapath(
             idpc <= 0;
             idpred <= 0;
             idctr <= 0;
+            idtarget <= 0;
         end
         else if (flush) begin
             killid <= 1;
@@ -401,6 +406,7 @@ module datapath(
             idpc <= pc;
             idpred <= predtaken;
             idctr <= predctr;
+            idtarget <= predtarget[15:0];
         end
 
     end
@@ -448,6 +454,7 @@ module datapath(
             exf5 <= 0;
             expred <= 0;
             exispoly <= 0;
+            extarget <= 0;
         end
         else if (flush) begin
             exwen <= 0;
@@ -521,6 +528,7 @@ module datapath(
             exf5 <= funct5;
             examo <= amo;
             expred <= idpred;
+            extarget <= idtarget;
             exctr <= idctr;
             exispoly <= (aluop >= 6'd10 && aluop <= 6'd17 || aluop >= 6'd18);
         end
@@ -602,11 +610,11 @@ end
         else
             istkn = 0;
         end
-    assign actualtaken = (exbranch && istkn) || exjal;
-    assign mispred = (actualtaken != expred);
+    assign actualtaken = (exbranch && istkn) || exjal || exjalr;
+    assign mispred = (actualtaken != expred)||(exjalr && jalrtarget != {16'd0,extarget});
     assign target = extrap ? mtvecout :
                     exmret ? mepcout :
-                    exjalr ? ((exfwdA + exdata)&~32'd1) : actualtaken ? expc + exdata : expc + 4;
+                    exjalr ? jalrtarget : actualtaken ? expc + exdata : expc + 4;
     always @(posedge clk) begin
         if(reset)
             wbenable <= 0;
