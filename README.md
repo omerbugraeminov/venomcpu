@@ -14,14 +14,16 @@ Venom32 is a 32-bit RISC-V processor written from scratch in Verilog. It impleme
 - **ISA:** RV32IMAB_Zicsr_Zifencei. All RV32I computational, load/store, branch and jump instructions, all eight M-extension instructions (MUL, MULH, MULHSU, MULHU, DIV, DIVU, REM, REMU), all 11 A-extension instructions (LR.W, SC.W and the nine AMOs), all 29 B-extension instructions (Zba, Zbb, Zbs), the six CSR instructions (Zicsr) with cycle and instruction counters, and machine-mode traps (ECALL, EBREAK, MRET). Passes the official [riscv-tests](#verification-riscv-tests) for RV32I, RV32M, RV32A and the three B sub-extensions. See [Extensions](#extensions) for what is done and what is not.
 - 32 general-purpose 32-bit registers (x0–x31), x0 is always 0
 - 6-stage pipeline (Fetch, Decode, Execute, Memory, Load Align, Write-back) with forwarding, load-use stall and branch flush
-- Branch prediction in Fetch: a 64-entry branch target buffer with 2-bit counters predicts branches and JAL, so a correctly predicted jump costs nothing. Branches are checked in Execute by a dedicated comparator, and a misprediction costs 3 cycles
+- Branch prediction in Fetch: a 64-entry branch target buffer with 2-bit counters predicts branches, JAL and JALR (JALR goes to the target it took last time), so a correctly predicted jump costs nothing. Branches and JALR targets are checked in Execute, and a misprediction costs 3 cycles
 - Split ALU: the common operations (add, sub, logic, shifts, compares) finish in one cycle; the less common B-extension operations take 2 cycles, which keeps the ALU's result mux short
 - Multiplier on the FPGA's DSP block (2 cycles) and a multi-cycle divider, both signed and unsigned; the pipeline stalls until they finish
 - Atomic instructions: LR/SC with a reservation register, and AMOs that read, compute and write back in three cycles in the Memory stage
 - Unified memory (von Neumann): one dual-port RAM of 64 KB holds both code and data. Port B fetches instructions, port A serves loads and stores. Reads are clocked, so the RAM maps onto the FPGA's block RAM
 - Byte, halfword and word loads and stores (LB, LH, LW, LBU, LHU, SB, SH, SW) through a load-store unit
-- The program is loaded into RAM with `$readmemh` from four hex files, one per byte lane (`src/program0.hex` … `program3.hex`), made from `src/program.hex`
-- **On the Tang Nano 20K:** Fmax of about **71.5 MHz** (Gowin timing report), about 4,900 logic cells (24% of the chip), and the RAM uses 32 of the 46 block RAMs (BSRAM)
+- UART (115200 baud) through memory-mapped I/O at `0xFFF0` / `0xFFF4`, a small UART bootloader in RAM at address 0, and a C SDK in [`sw/`](sw/README.md): write a program in C, compile it with clang and send it to the board over USB
+- The bootloader is loaded into RAM with `$readmemh` from four hex files, one per byte lane (`src/program0.hex` … `program3.hex`)
+- **On the Tang Nano 20K:** runs at **69 MHz** from the on-chip PLL; Gowin timing report Fmax about **73.5 MHz**, about 4,900 logic cells (24% of the chip), and the RAM uses 32 of the 46 block RAMs (BSRAM)
+- **Performance:** **2.03 CoreMark/MHz**, about **149 CoreMark** at 73.5 MHz (see [CoreMark](#csrs-and-performance-counters))
 - The low 8 bits of x1 are exposed as an output, and the board wrapper shows them on the LEDs
 
 ## Getting started
@@ -44,18 +46,20 @@ git checkout venom32
 2. Set the top module. This setting is stored in Gowin's local files, so it is not included in the repository:
    **Project → Configuration → Synthesize → Top Module/Entity** → `top`
    (the module name, not the file name `top.v`).
-3. Put your program into `src/program.hex` and split it into `program0.hex` … `program3.hex` (see [Writing programs](#writing-programs)). The repository ships with a LED counter.
+3. The repository ships with the UART bootloader in `program0.hex` … `program3.hex`, so you normally don't change these: programs are sent over UART after the board starts (see [Running C programs](#running-c-programs)). To run a bare program straight from RAM instead, see [Writing programs](#writing-programs).
 4. Click **Run All** to synthesize and place & route.
 5. Load the bitstream (`impl/pnr/venom.fs`) onto the board with Gowin Programmer, or with [openFPGALoader](https://github.com/trabucayre/openFPGALoader):
    ```
    openFPGALoader -b tangnano20k impl/pnr/venom.fs
    ```
 
-**What you will see:** the six onboard LEDs show the lower 6 bits of x1 in binary. LED0 is the least significant bit. The onboard LEDs are active-low, so `top.v` inverts the value, and a lit LED means `1`. With the shipped program the LEDs count up about twice a second.
+**What you will see:** the board's USB port also works as a serial port (on Windows it shows up as a COM port, for example COM4). Open it at 115200 baud and the bootloader prints a banner and waits for a program. The six onboard LEDs show the lower 6 bits of x1 in binary (LED0 is the least significant bit; the LEDs are active-low, so `top.v` inverts the value and a lit LED means `1`).
 
-**Clock:** `top.v` divides the 27 MHz board clock down to about 260 kHz. To watch a program run instruction by instruction, slow it down to 1 Hz by changing the limit `24'd51` in `top.v` to `24'd13499999`.
+**Clock:** `top.v` feeds the 27 MHz board clock into a Gowin rPLL (`src/gowin_rpll/`), which makes the 69 MHz CPU clock (27 × 23 / 9). The UART modules count `CLKSPERBIT` = 599 clock cycles per bit (69 MHz / 115200); if you change the clock, recompute it.
 
-**Reset:** the button on pin 88 is used as reset. Reset is synchronous and sets the PC to 0. At 1 Hz, hold the button for at least one second.
+**Pins:** clock 4, reset button 88, LEDs 15–20, UART TX 69, UART RX 70 (with pull-up), see `src/venom.cst`.
+
+**Reset:** the button on pin 88 is used as reset. Reset is synchronous and sets the PC to 0, which restarts the bootloader.
 
 > If the CPU never seems to start, the button may work the other way around on your board and keep the CPU in reset. Change `.reset(btn)` to `.reset(~btn)` in `src/top.v`.
 
@@ -72,20 +76,45 @@ Only two files are specific to the Tang Nano 20K: `src/top.v` and `src/venom.cst
        .clk(clk),      // board clock
        .reset(rst),    // active-high: 1 = reset
        .start(1'b0),   // unused, tie to 0
-       .r1(r1)         // low 8 bits of x1
+       .r1(r1),        // low 8 bits of x1
+       .ubusy(ubusy),  .usend(usend),  .udata(udata),          // to uarttx
+       .rxdata(rxdata), .rxready(rxready), .rxclear(rxclear)   // to uartrx
    );
    ```
+   and connect `uarttx` / `uartrx` from `src/uart.v` to your board's serial pins like `top.v` does (set `CLKSPERBIT` to your clock / 115200). If you don't need the UART, tie `ubusy` and `rxready` to 0.
    Then connect `r1` to whatever your board has: LEDs, a 7-segment display, and so on. Check the following for your board:
    - **LED polarity:** if the LEDs are active-low (0 = on), invert the value with `~` like `top.v` does. If they are active-high, don't.
    - **Reset polarity:** `datapath` expects an active-high reset. If your button reads 0 when pressed, invert it.
    - **Number of LEDs:** `top.v` uses `r1[5:0]` for 6 LEDs. Adjust the width for your board.
 3. **Write a constraints file** for your board that maps your top module's ports (clock, reset button, LEDs) to the physical pins. Your board's documentation or example projects list the pin numbers.
 
-`datapath` runs at whatever clock you give it. To watch a program step by step, add a divider like the one in `top.v`.
+`datapath` runs at whatever clock you give it (the UART baud rate depends on `CLKSPERBIT`).
+
+## Running C programs
+
+`sw/` holds everything needed to run C on Venom32: the bootloader source, a small library (`putc`, `getc`, `puts`, `printf`, …), a linker script, a build script and an upload tool. The short version, on Windows:
+
+```
+winget install LLVM.LLVM                     # once: clang for RISC-V
+pip install pyserial                         # once: for the upload tool
+python sw/build.py sw/examples/echo.c        # -> sw/build/echo.bin
+python sw/tools/venomload.py COM4 sw/build/echo.bin
+```
+
+The upload tool sends the program, the bootloader writes it to address `0x1000`, checks the sum and jumps to it; the tool then stays open as a terminal. When `main` returns, control goes back to the bootloader. See [`sw/README.md`](sw/README.md) for the memory map and details.
+
+**Memory-mapped UART:**
+
+| Address | Write | Read |
+|---------|-------|------|
+| `0xFFF0` | send the low byte | bit 0 = TX busy, bit 1 = RX byte waiting |
+| `0xFFF4` | | the received byte (reading it clears the "waiting" bit) |
+
+A store to `0xFFF0` goes to the UART transmitter (`uarttx` in `src/uart.v`) instead of the RAM; loads from these two addresses read the UART status and the received byte (`uartrx`). Both decisions are made from registered pipeline signals, so the UART adds nothing to the CPU's longest paths. The receiver holds one byte, so bytes that arrive faster than the program reads them (for example pasted text) can be lost.
 
 ## Writing programs
 
-Programs are standard RV32IMAB_Zicsr machine code (`-march=rv32ima_zba_zbb_zbs_zicsr` for GCC or Clang; plain `-march=rv32im` code runs too). `src/program.hex` holds one 32-bit word per line, in hexadecimal. Line 0 is address `0x000`, line 1 is address `0x004`, and so on. The CPU starts executing at address 0 after reset. The same file also gives the initial contents of the data part of the RAM, since code and data share one memory.
+This section is about bare programs that run straight from RAM after reset, without the bootloader (for C programs, use [`sw/`](#running-c-programs)). Programs are standard RV32IMAB_Zicsr machine code (`-march=rv32ima_zba_zbb_zbs_zicsr` for GCC or Clang; plain `-march=rv32im` code runs too). `src/program.hex` holds one 32-bit word per line, in hexadecimal. Line 0 is address `0x000`, line 1 is address `0x004`, and so on. The CPU starts executing at address 0 after reset. The same file also gives the initial contents of the data part of the RAM, since code and data share one memory.
 
 ```
 00000093    // 0x000: addi x1, x0, 0
@@ -103,9 +132,9 @@ python3 -c "w=[l.strip() for l in open('program.hex') if l.strip()]; [open('prog
 
 Things to keep in mind:
 
-- **Memory map:** RAM is 64 KB, addresses `0x0000`–`0xFFFF`. Put your code at the bottom and your data above it. Higher addresses wrap around.
+- **Memory map:** RAM is 64 KB, addresses `0x0000`–`0xFFFF`. Put your code at the bottom and your data above it. Higher addresses wrap around. `0xFFF0` and `0xFFF4` are the UART (see above).
 - **Ending a program:** there is no HALT instruction. End with a jump to itself, `jal x0, 0` (`0000006f`).
-- **Output:** whatever the program writes to x1 appears on the LEDs.
+- **Output:** whatever the program writes to x1 appears on the LEDs, and bytes stored to `0xFFF0` go out over the UART.
 - **Alignment:** loads and stores must be naturally aligned (halfwords on even addresses, words on multiples of 4).
 
 ### Assembling with the GNU toolchain
@@ -118,9 +147,9 @@ python3 -c "import sys,struct; d=open('prog.bin','rb').read(); d+=bytes(-len(d)%
 
 Then split it into the four lane files as shown above. `$readmemh` leaves the remaining RAM words uninitialized (on the FPGA they start as 0, in simulation as `x`).
 
-### Example: LED counter (ships with the repository)
+### Example: LED counter
 
-x1 counts up forever. Each value is written to RAM and read back with a byte load, which checks that code and data really share the same memory, then a countdown loop keeps it on the LEDs for about half a second.
+This was the shipped program before the bootloader (its hex files are kept in the project notes). x1 counts up forever. Each value is written to RAM and read back with a byte load, which checks that code and data really share the same memory, then a countdown loop keeps it on the LEDs for about half a second.
 
 ```
 0x00: addi x1, x0, 0         # x1 = 0
@@ -269,15 +298,17 @@ Branches are resolved in Execute. A small comparator, separate from the ALU, che
 | `111` | BGEU | rs1 >= rs2 (unsigned) |
 
 ```verilog
-assign actualtaken = (exbranch && istkn) || exjal;   // what really happened
-assign mispred     = (actualtaken != expred);        // what Fetch guessed
-wire   flush       = (mispred || exjalr || extrap || exmret) && !amostall;
+assign jalrtarget  = (exdata + exfwdA) & ~32'd1;
+assign actualtaken = (exbranch && istkn) || exjal || exjalr;            // what really happened
+assign mispred     = (actualtaken != expred) ||                         // wrong direction, or
+                     (exjalr && jalrtarget != {16'd0, extarget});       // JALR went somewhere else
+wire   flushnow    = (mispred || extrap || exmret) && !amostall && !redir;
 assign target = extrap ? mtvecout : exmret ? mepcout :
-                exjalr ? ((exfwdA + exdata) & ~32'd1) :
+                exjalr ? jalrtarget :
                 actualtaken ? expc + exdata : expc + 4;
 ```
 
-When a misprediction is found in Execute, `flushnow` is registered first (`redir`, `redirpc`) and acts one cycle later: the PC jumps to `redirpc`, `killid` turns the instruction in Decode into a NOP (`addi x0, x0, 0`) and the `ex` control signals are cleared, so the wrong instructions behind the branch are thrown away. Delaying the redirect by one cycle takes the branch comparator off the PC's path; meanwhile the wrong-path instruction in Execute is blocked from writing anything (registers, memory, CSRs, the predictor). A misprediction costs three cycles; a correct prediction costs nothing. JALR (its target comes from a register) always flushes. JAL and JALR write their return address (`mempc4`) through the write-back mux.
+When a misprediction is found in Execute, `flushnow` is registered first (`redir`, `redirpc`) and acts one cycle later: the PC jumps to `redirpc`, `killid` turns the instruction in Decode into a NOP (`addi x0, x0, 0`) and the `ex` control signals are cleared, so the wrong instructions behind the branch are thrown away. Delaying the redirect by one cycle takes the branch comparator off the PC's path; meanwhile the wrong-path instruction in Execute is blocked from writing anything (registers, memory, CSRs, the predictor). A misprediction costs three cycles; a correct prediction costs nothing. A JALR's target comes from a register, so besides the direction its predicted target (`extarget`, carried down from Fetch) is compared with the real one. The JALR target has its own adder and wire (`jalrtarget`), so this check runs side by side with the branch comparator instead of after it: when it went through the `target` mux, which depends on the branch outcome, the two long paths were in series and Fmax fell from 68 to 65 MHz; with its own wire it rose to 73.5 MHz. JAL and JALR write their return address (`mempc4`) through the write-back mux.
 
 ### Branch prediction
 
@@ -297,13 +328,13 @@ wire hit       = valid[idx] && (tagmem[idx] == pc[15:8]);
 assign predtaken = hit && ctrmem[idx][1];
 ```
 
-The prediction travels down the pipeline with its instruction (`idpred` → `expred`, together with the counter value). In Execute the real outcome is compared with it, and the table entry is written: valid, tag, target and the counter moved one step toward taken or not taken (it saturates at `11` and `00`, so one odd outcome in a loop does not flip the prediction). Carrying the counter down the pipeline means the table needs only one read port. The table write happens one cycle after Execute (the update signals are registered first), which takes the predictor off the longest path at no cost in cycles. Branches and JAL are predicted; JALR is not.
+The prediction travels down the pipeline with its instruction (`idpred` → `expred`, together with the counter value and the predicted target `idtarget` → `extarget`). In Execute the real outcome is compared with it, and the table entry is written: valid, tag, target and the counter moved one step toward taken or not taken (it saturates at `11` and `00`, so one odd outcome in a loop does not flip the prediction). Carrying the counter down the pipeline means the table needs only one read port. The table write happens one cycle after Execute (the update signals are registered first), which takes the predictor off the longest path at no cost in cycles. Branches, JAL and JALR are predicted. For JALR the table stores the target it jumped to last time (`.updtarget(exjalr ? target : expc + exdata)`), which is right most of the time for switch tables and function pointers that keep going to the same place.
 
-On CoreMark the 64-entry predictor is right 92.2% of the time (5,383 mispredictions). Simulated table sizes: 16 entries 489,716 cycles, 64 entries 482,734, 256 entries 482,268, 1024 entries 481,874, so 64 is where it stops paying off.
+On CoreMark, conditional branches are predicted in the right direction 92.5% of the time. Until JALR was predicted, every one of CoreMark's 7,962 JALRs flushed the pipeline; now 4,168 of them are predicted correctly, which cut the run from 504,779 to 492,458 cycles (−2.4%). A trace of all 75,545 CoreMark branches and jumps, replayed through models of other predictors, showed that a gshare predictor (global history) would add only half a percentage point here, and a return-address stack nothing, so the simple table stays. Simulated table sizes (before JALR prediction): 16 entries 489,716 cycles, 64 entries 482,734, 256 entries 482,268, 1024 entries 481,874, so 64 is where it stops paying off.
 
 ### Forwarding (data hazards)
 
-An instruction may need a register that an earlier instruction has not written yet. The value is forwarded from the stage that holds it. The decision *where* the value comes from is made one cycle early, while the instruction is still in Decode, and stored in six 1-bit registers, so Execute only has a mux and no comparisons at the start of its cycle:
+An instruction may need a register that an earlier instruction has not written yet. The value is forwarded from the stage that holds it. The decision *where* the value comes from is made one cycle early, while the instruction is still in Decode, and stored in 1-bit registers, so Execute only has a mux and no comparisons at the start of its cycle:
 
 ```verilog
 // Decode: an older instruction is being written back right now
@@ -314,17 +345,27 @@ assign nextexregA = pipemove ? opregA: exopregA;        // instruction stalled i
 assign nextmemwen = pipemove ? exwen: (amostall && memwen);
 assign nextmemreg = pipemove ? exout: memout;
 assign nextlawen  = memwen && !amostall && (memwbsel != 2'b01);
-// registered decisions
-fwdmemA <= nextmemwen && (nextmemreg == nextexregA) && (nextexregA != 0);
-fwdlaA  <= nextlawen  && (memout     == nextexregA) && (nextexregA != 0);
-fwdwbA  <= laenable   && (lareg      == nextexregA) && (nextexregA != 0);
-// Execute: just a mux
-assign memfwd = (memwbsel == 2'b10) ? memdata :
-                (memwbsel == 2'b11) ? mempc4  : memalu;
-assign exfwdA = fwdmemA ? memfwd: (fwdlaA ? ladata: (fwdwbA ? wbdata: exA));
+assign nextmemwbsel = pipemove ? exwbsel: memwbsel;
+assign memhitA = nextmemwen && (nextmemreg == nextexregA) && (nextexregA != 0);
+assign lahitA  = nextlawen  && (memout     == nextexregA) && (nextexregA != 0);
+assign wbhitA  = laenable   && (lareg      == nextexregA) && (nextexregA != 0);
+// registered decisions: exactly one of the six is 1 (one-hot)
+fwdmemaluA  <= memhitA && !nextmemwbsel[1];          // ALU result (or address) in Memory
+fwdmemdataA <= memhitA && (nextmemwbsel == 2'b10);   // LUI immediate in Memory
+fwdmempc4A  <= memhitA && (nextmemwbsel == 2'b11);   // JAL/JALR return address in Memory
+fwdlaA      <= lahitA && !memhitA;
+fwdwbA      <= wbhitA && !memhitA && !lahitA;
+fwdnoneA    <= !memhitA && !lahitA && !wbhitA;       // register file value
+// Execute: a flat AND-OR mux, no priority chain
+assign exfwdA = ({32{fwdmemaluA}}  & memalu)  |
+                ({32{fwdmemdataA}} & memdata) |
+                ({32{fwdmempc4A}}  & mempc4)  |
+                ({32{fwdlaA}}      & ladata)  |
+                ({32{fwdwbA}}      & wbdata)  |
+                ({32{fwdnoneA}}    & exA);
 ```
 
-(and the same for B). The newest value wins: Memory first, then Load Align, then Write-back. Each comparison looks one stage back, because one cycle later every instruction will have moved one stage on. When Execute is stalled (MUL, DIV, a slow ALU operation, an AMO), the instruction in Execute stays, Memory gets a bubble (or keeps the AMO), and the decisions are recomputed for that situation. This took 3 ns off the start of the three longest paths (ALU result, slow path, branch redirect). A load is never forwarded from Load Align: its value comes out of the RAM and the LSU in that stage, and sending it on to the ALU in the same cycle made the longest path of the whole CPU. It is forwarded one cycle later from Write-back, out of a register. An SC result is not forwarded from Memory either (the reservation check is a 32-bit compare); it is forwarded from Load Align, and the load-use stall treats SC like a load. `memfwd` picks the right value for LUI (immediate) and JAL/JALR (PC + 4). x0 is never forwarded, so writes to x0 are ignored as RISC-V requires. `exfwdA` and `exfwdB` feed the ALU and the branch comparator, `exfwdB` is also the value a store carries into Memory, and `exfwdA` is the base of the JALR target.
+(and the same for B). The newest value wins: Memory first, then Load Align, then Write-back. Each comparison looks one stage back, because one cycle later every instruction will have moved one stage on. When Execute is stalled (MUL, DIV, a slow ALU operation, an AMO), the instruction in Execute stays, Memory gets a bubble (or keeps the AMO), and the decisions are recomputed for that situation. This took 3 ns off the start of the three longest paths (ALU result, slow path, branch redirect). A load is never forwarded from Load Align: its value comes out of the RAM and the LSU in that stage, and sending it on to the ALU in the same cycle made the longest path of the whole CPU. It is forwarded one cycle later from Write-back, out of a register. An SC result is not forwarded from Memory either (the reservation check is a 32-bit compare); it is forwarded from Load Align, and the load-use stall treats SC like a load. Which value of the Memory stage to take (ALU result, LUI immediate or JAL/JALR return address) is also decided one cycle early, so `memwbsel` is no longer on the path into the ALU; and because the decisions are one-hot (the priority is already in them), `exfwdA` is a flat AND-OR of six values instead of a chain of muxes. `{32{x}}` repeats the bit `x` 32 times, so each term is either the value or zero. x0 is never forwarded, so writes to x0 are ignored as RISC-V requires. `exfwdA` and `exfwdB` feed the ALU and the branch comparator, `exfwdB` is also the value a store carries into Memory, and `exfwdA` is the base of the JALR target.
 
 ### Load-use stall
 
@@ -353,7 +394,7 @@ The operands are registered first and multiplied in the next cycle, so the multi
 
 When a MUL, DIV or slow ALU instruction reaches Execute (the same mechanism for all of them):
 
-1. A one-cycle `start` pulse is sent to the ALU and the `runi` flag is set.
+1. A one-cycle `start` pulse is sent to the ALU and the `runi` flag is set. Whether an instruction is multi-cycle is decided when it enters Execute and kept in a register (`exispoly <= aluop >= ALUMUL`), so `stall` does not have to decode `exop` at the start of the cycle; this took about 2 ns off the CSR and forwarding paths.
 2. The `stall` signal holds the PC, Decode and the `ex` registers, and sends bubbles into Memory.
 3. When the ALU raises `done`, the result moves on, `runi` is cleared, and the PC advances.
 
@@ -420,7 +461,7 @@ CSRRS/CSRRC do not write when the rs1 field is 0, so `csrr rd, csr` (= `csrrs rd
 
 An instruction counts as retired when it leaves Execute (`exvalid && !stall`). `exvalid` marks real instructions, so bubbles and flushed instructions are not counted. For now writes to the counters are ignored. `mscratch`, `mtvec`, `mepc` and `mcause` are writable. Other addresses read as 0.
 
-**CoreMark:** **1.98 CoreMark/MHz**, about **142 CoreMark at 71.5 MHz** (clang `-O2`, `-march=rv32im_zba_zbb_zbs_zicsr`, simulated on the real source files, time measured with `mcycle`; CRCs match the reference). Moving the multiplier onto the DSP block took it from 1.19 to 1.85, and branch prediction to 2.04. The delayed branch redirect and the 2-cycle slow ALU path then gave back a few percent per MHz in exchange for a much faster clock: per second, Venom is now about 23% faster than at 2.04 CoreMark/MHz and 56 MHz.
+**CoreMark:** **2.03 CoreMark/MHz**, about **149 CoreMark at 73.5 MHz** (clang `-O2`, `-march=rv32im_zba_zbb_zbs_zicsr`, simulated on the real source files, time measured with `mcycle`; CRCs match the reference). Moving the multiplier onto the DSP block took it from 1.19 to 1.85, and branch prediction to 2.04. The delayed branch redirect and the 2-cycle slow ALU path then gave back a few percent per MHz in exchange for a much faster clock (1.98 at 71.5 MHz), and JALR prediction brought it back to 2.03. The biggest remaining loss is load-use stalls (about 16% of the cycles): a load's value can only be used two cycles after it, because of the Load Align stage.
 
 **Earlier measurement:** a C program (clang `-O2`: insertion sort of 200 numbers, CRC32, 8×8 matrix multiply) runs 89,338 instructions in 155,256 cycles: **IPC ≈ 0.58**, about **36 MIPS at 63 MHz** (the Fmax at that time). The main losses then were the 32-cycle multiplier, the 2-cycle taken-branch penalty and load-use stalls; the first two have since been fixed.
 
@@ -462,18 +503,20 @@ The rv32 `zext_h`, `sext_b` and `sext_h` tests reuse 64-bit test values. GNU as 
 
 ### Timing and size
 
-The Gowin timing report gives an Fmax of about 71.5 MHz on the Tang Nano 20K (the 8-bit Venom Extended reached 95 MHz). Moving the RAM into clocked block RAM first dropped it to 53 MHz, because a load's data went from the RAM through the LSU and forwarding into the ALU in one cycle. The Load Align stage split that path and brought it back to 63 MHz. Adding traps, the B and A extensions and branch prediction slowly pulled it down to 56 MHz; shortening the critical paths (SC result no longer forwarded from Memory, delayed predictor update, 3-cycle AMO, split ALU and forwarding decisions made one cycle early) brought it to 71.5 MHz. The longest paths are now spread evenly at about 14 ns: forwarding mux → ALU → `memalu`, the slow ALU path and the branch redirect. `src/venom.sdc` asks Gowin to list the 300 longest paths, so the next bottleneck is always visible. The 32-bit adder uses the FPGA's fast carry chain (`a + b + cin`). The design uses about 4,900 logic cells (24%), 32 of 46 block RAMs and one DSP block of the GW2AR-18.
+The Gowin timing report gives an Fmax of about 73.5 MHz on the Tang Nano 20K (the 8-bit Venom Extended reached 95 MHz). Moving the RAM into clocked block RAM first dropped it to 53 MHz, because a load's data went from the RAM through the LSU and forwarding into the ALU in one cycle. The Load Align stage split that path and brought it back to 63 MHz. Adding traps, the B and A extensions and branch prediction slowly pulled it down to 56 MHz; shortening the critical paths (SC result no longer forwarded from Memory, delayed predictor update, 3-cycle AMO, split ALU and forwarding decisions made one cycle early) brought it to 71.5 MHz. Working toward 100 MHz, `src/venom.sdc` now asks Gowin for a 10 ns clock and a long list of failing paths, which are grouped by where they start and end; the forwarding decisions were made fully one-hot, the multi-cycle flag precomputed and the JALR check moved off the branch comparator, which brought the report to about 73.5 MHz (the board runs at 69 MHz). The longest paths are now about 13.6 ns: forwarding → ALU → `memalu` and the slow ALU path, the ALU's `done` signal into `stall`, the JALR check into the redirect, and CSR writes. The 32-bit adder uses the FPGA's fast carry chain (`a + b + cin`). The design uses about 4,900 logic cells (24%), about 1,430 registers, 32 of 46 block RAMs, one DSP block and one PLL of the GW2AR-18.
 
 ## Source files
 
 | File | Module | Description |
 |------|--------|-------------|
-| `src/top.v` | `top` | Tang Nano 20K wrapper: clock divider (~260 kHz), reset button, LEDs |
+| `src/top.v` | `top` | Tang Nano 20K wrapper: PLL (69 MHz), reset button, LEDs, UART TX/RX |
+| `src/gowin_rpll/` | `Gowin_rPLL` | PLL generated by Gowin's IP Core Generator (27 MHz → 69 MHz) |
+| `src/uart.v` | `uarttx`, `uartrx` | UART transmitter and receiver (115200 baud, `CLKSPERBIT` parameter) |
 | `src/venom.cst` | | Tang Nano 20K pin assignments |
-| `src/venom.sdc` | | Clock constraint (27 MHz) and a 300-path timing report request |
-| `src/datapath.v` | `datapath` | CPU core: connects all components, pipeline registers, forwarding, hazard detection, branch comparator and flush, LR/SC reservation and the AMO unit |
+| `src/venom.sdc` | | Clock constraints (27 MHz board clock, CPU clock target) and a timing report request |
+| `src/datapath.v` | `datapath` | CPU core: connects all components, pipeline registers, forwarding, hazard detection, branch comparator and flush, LR/SC reservation, the AMO unit and the UART address decoding |
 | `src/pc.v` | `pcounter` | Program counter (reset, stall, jump, PC + 4) |
-| `src/bpu.v` | `bpu` | Branch predictor: 16-entry branch target buffer with 2-bit counters |
+| `src/bpu.v` | `bpu` | Branch predictor: 64-entry branch target buffer with 2-bit counters (branches, JAL, JALR) |
 | `src/instructions.v` | `instructions` | Splits the instruction into fields and builds the immediate |
 | `src/controlunit.v` | `controlunit` | Decodes opcode/funct3/funct7 into control signals and the ALU operation, detects ECALL/EBREAK/MRET, LR/SC and AMOs |
 | `src/registerfile.v` | `regfile` | 32 × 32-bit register file, x0 reads as 0 |
@@ -487,18 +530,18 @@ The Gowin timing report gives an Fmax of about 71.5 MHz on the Tang Nano 20K (th
 | `src/lsu.v` | `lsu` | Load-store unit: byte/halfword selection, sign extension, byte enables |
 | `src/datamemory.v` | `datamemory` | 64 KB dual-port RAM for code and data, 4 byte lanes, clocked reads |
 | `src/mux.v` | `mux` | 4-input write-back mux |
-| `src/program.hex` | | The program, one 32-bit word per line (readable source) |
-| `src/program0.hex` … `program3.hex` | | The same program split into byte lanes, loaded into RAM at startup |
+| `src/program0.hex` … `program3.hex` | | The UART bootloader split into byte lanes, loaded into RAM at startup (built from `sw/boot/boot.S`) |
+| `sw/` | | C SDK: bootloader, library, linker script, build and upload tools, examples (see [`sw/README.md`](sw/README.md)) |
 
-Left over from the 8-bit versions and not used by Venom32: `instructionmemory.v`, `mul8bit.v`, `div8bit.v`, `sub8bit.v`, `adder8bit.v`, `adder4bit.v`, `adder2bit.v`, `tb.v`. `fulladder.v` and `halfadder.v` are only used by those.
+Left over from the 8-bit versions and not used by Venom32: `program.hex` (an old program), `instructionmemory.v`, `mul8bit.v`, `div8bit.v`, `sub8bit.v`, `adder8bit.v`, `adder4bit.v`, `adder2bit.v`, `tb.v`. `fulladder.v` and `halfadder.v` are only used by those.
 
 ## Simulation
 
-With Icarus Verilog and a testbench that instantiates `datapath` (or `top`). Run it from the `src` folder, so `$readmemh` finds `program0.hex` … `program3.hex` and `` `include `` finds `aluopcodes.vh`:
+With Icarus Verilog and a testbench that instantiates `datapath` (`top` uses the Gowin PLL primitive, which Icarus does not know; drive `datapath`'s UART inputs from the testbench, or add `uart.v`). Run it from the `src` folder, so `$readmemh` finds `program0.hex` … `program3.hex` and `` `include `` finds `aluopcodes.vh`:
 
 ```
 cd src
-iverilog -g2005 -o sim top.v datapath.v pc.v instructions.v controlunit.v registerfile.v alu.v \
+iverilog -g2005 -o sim datapath.v pc.v instructions.v controlunit.v registerfile.v alu.v \
     adder32bit.v sub32bit.v bpu.v \
     mul32bit.v div32bit.v csr.v lsu.v datamemory.v mux.v ../testbench.v
 vvp sim
