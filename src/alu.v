@@ -55,13 +55,23 @@ module alu(
     .done(divdone),
     .aluop(op)
     );
-    
+    reg runmul;
+    reg rundiv;
     reg [5:0] clzv, ctzv, cpopv;
     reg [31:0] slowres;
     reg [31:0] slowprod;
     reg [31:0] polyres;
     reg [31:0] fastres;
     integer i, j, k;
+
+    always @(posedge clk) begin
+        if(reset)
+            rundiv <= 0;
+            runmul <= 0;
+        if(start)
+            runmul <= (op<=6'd13 && op>=6'd10);
+            rundiv <= (op<=6'd17 && op>=6'd14);
+    end
     
     always @(*) begin
     
@@ -151,11 +161,12 @@ module alu(
             result = fastres;
     end
     always @(*) begin
-        case(op)
-            ALUMUL, ALUMULH, ALUMULHU, ALUMULHSU: done = muldone;
-            ALUREM, ALUREMU, ALUDIV, ALUDIVU: done = divdone;
-            default: done = 1;
-        endcase
+        if(runmul)
+            done = muldone;
+        else if(rundiv)
+            done = divdone;
+        else
+            done = 1;
     end
 endmodule
     
