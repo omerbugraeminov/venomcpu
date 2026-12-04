@@ -105,6 +105,12 @@ module datapath(
     reg [31:0] resaddr;
     wire scok = memsc && resvalid && (resaddr == memalu);
     reg [31:0] idpc;
+    reg [31:0] if2pc;
+    reg if2pred;
+    reg [1:0] if2ctr;
+    reg [15:0] if2target;
+    reg killif2;
+    reg [31:0] idinst;
     reg [31:0] expc;
     reg [31:0] mempc4;
     reg [2:0] memf3;
@@ -381,7 +387,7 @@ module datapath(
             end
     end
     localparam NOP = 32'h00000013;
-    assign instid = killid ? NOP:outinsmem;
+    assign instid = killid ? NOP:idinst;
     always @(posedge clk) begin
         if (reset) begin
             killid <= 1;
@@ -389,6 +395,8 @@ module datapath(
             idpred <= 0;
             idctr <= 0;
             idtarget <= 0;
+            idinst <= 0;
+            
         end
         else if (flush) begin
             killid <= 1;
@@ -402,13 +410,35 @@ module datapath(
             idctr <= idctr; 
         end
         else begin
-            killid <= 0;
-            idpc <= pc;
-            idpred <= predtaken;
-            idctr <= predctr;
-            idtarget <= predtarget[15:0];
+            killid <= killif2;
+            idpc <= if2pc;
+            idpred <= if2pred;
+            idctr <= if2ctr;
+            idtarget <= if2target;
+            idinst <= outinsmem;
         end
 
+    end
+    always @(posedge clk) begin
+        if(reset) begin
+            killif2 <= 1;
+            if2pc <= 0;
+            if2pred <= 0;
+            if2ctr <= 0;
+            if2target <= 0;
+        end
+        else if(flush) begin
+            killif2 <= 1;
+            if2pred <= 0;
+        end
+        else if(stall || loadstall) begin end
+        else begin
+            killif2 <= 0;
+            if2pc <= pc;
+            if2pred <= predtaken;
+            if2ctr <= predctr;
+            if2target <= predtarget[15:0];
+        end
     end
     always @(posedge clk) begin
         ladata <= memsc ? {31'd0, !scok} : muxresult;

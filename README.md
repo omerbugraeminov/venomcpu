@@ -7,7 +7,7 @@
 
 # Venom32
 
-Venom32 is a 32-bit RISC-V processor written from scratch in Verilog. It implements the RV32I base instruction set with the M (multiply/divide), A (atomics), B (bit manipulation), Zicsr (control and status registers) and Zifencei extensions on a 6-stage pipeline. It is a learning project: the goal is to understand how a CPU works by designing every part of it by hand. It is developed with Gowin EDA on a Sipeed Tang Nano 20K, but the CPU core itself is plain Verilog and can be used on any FPGA.
+Venom32 is a 32-bit RISC-V processor written from scratch in Verilog. It implements the RV32I base instruction set with the M (multiply/divide), A (atomics), B (bit manipulation), Zicsr (control and status registers) and Zifencei extensions on a 7-stage pipeline. It is a learning project: the goal is to understand how a CPU works by designing every part of it by hand. It is developed with Gowin EDA on a Sipeed Tang Nano 20K, but the CPU core itself is plain Verilog and can be used on any FPGA.
 
 ![Venom32 core](docs/core.svg)
 
@@ -20,8 +20,8 @@ Venom32 is a 32-bit RISC-V processor written from scratch in Verilog. It impleme
 
 - **ISA:** RV32IMAB_Zicsr_Zifencei. All RV32I computational, load/store, branch and jump instructions, all eight M-extension instructions (MUL, MULH, MULHSU, MULHU, DIV, DIVU, REM, REMU), all 11 A-extension instructions (LR.W, SC.W and the nine AMOs), all 29 B-extension instructions (Zba, Zbb, Zbs), the six CSR instructions (Zicsr) with cycle and instruction counters, and machine-mode traps (ECALL, EBREAK, MRET). Passes the official [riscv-tests](#verification-riscv-tests) for RV32I, RV32M, RV32A and the three B sub-extensions. See [Extensions](#extensions) for what is done and what is not.
 - 32 general-purpose 32-bit registers (x0–x31), x0 is always 0
-- 6-stage pipeline (Fetch, Decode, Execute, Memory, Load Align, Write-back) with forwarding, load-use stall and branch flush
-- Branch prediction in Fetch: a 64-entry branch target buffer with 2-bit counters predicts branches, JAL and JALR (JALR goes to the target it took last time), so a correctly predicted jump costs nothing. Branches and JALR targets are checked in Execute, and a misprediction costs 3 cycles
+- 7-stage pipeline (Fetch, Fetch 2, Decode, Execute, Memory, Load Align, Write-back) with forwarding, load-use stall and branch flush
+- Branch prediction in Fetch: a 64-entry branch target buffer with 2-bit counters predicts branches, JAL and JALR (JALR goes to the target it took last time), so a correctly predicted jump costs nothing. Branches and JALR targets are checked in Execute, and a misprediction costs 4 cycles
 - Split ALU: the common operations (add, sub, logic, shifts, compares) finish in one cycle; the less common B-extension operations take 2 cycles, which keeps the ALU's result mux short
 - Multiplier on the FPGA's DSP block (2 cycles) and a multi-cycle divider, both signed and unsigned; the pipeline stalls until they finish
 - Atomic instructions: LR/SC with a reservation register, and AMOs that read, compute and write back in three cycles in the Memory stage
@@ -30,7 +30,7 @@ Venom32 is a 32-bit RISC-V processor written from scratch in Verilog. It impleme
 - UART (115200 baud) through memory-mapped I/O at `0xFFF0` / `0xFFF4`, a small UART bootloader in RAM at address 0, and a C SDK in [`sw/`](sw/README.md): write a program in C, compile it with clang and send it to the board over USB
 - The bootloader is loaded into RAM with `$readmemh` from four hex files, one per byte lane (`src/program0.hex` … `program3.hex`)
 - **On the Tang Nano 20K:** runs at **69 MHz** from the on-chip PLL; Gowin timing report Fmax about **73.5 MHz**, about 4,900 logic cells (24% of the chip), and the RAM uses 32 of the 46 block RAMs (BSRAM)
-- **Performance:** **2.03 CoreMark/MHz**, about **149 CoreMark** at 73.5 MHz (see [CoreMark](#csrs-and-performance-counters))
+- **Performance:** **1.99 CoreMark/MHz**, about **147 CoreMark** at 73.5 MHz (see [CoreMark](#csrs-and-performance-counters))
 - The low 8 bits of x1 are exposed as an output, and the board wrapper shows them on the LEDs
 
 ## Getting started
@@ -239,17 +239,18 @@ RISC-V is modular: a small base instruction set plus optional extensions, each w
 
 ### Pipeline
 
-Each instruction goes through six stages, and six instructions are in flight at the same time:
+Each instruction goes through seven stages, and seven instructions are in flight at the same time:
 
 ```
-[Fetch] ──▶ [Decode] ─ex regs─▶ [Execute] ─mem regs─▶ [Memory] ─la regs─▶ [Load Align] ─wb regs─▶ [Write-back]
- RAM port B   split fields,      forwarding,          address to RAM     pick byte/half/word,   write the
- (clocked)    immediate,         ALU, MUL/DIV,        port A, stores,    sign extension,        register file,
-              control unit,      branch comparator,   result mux         lafinal mux            forward
-              read registers     jump target
+[Fetch] ─if2 regs─▶ [Fetch 2] ─id regs─▶ [Decode] ─ex regs─▶ [Execute] ─mem regs─▶ [Memory] ─la regs─▶ [Load Align] ─wb regs─▶ [Write-back]
+ PC, BTB,           RAM output          split fields,      forwarding,          address to RAM     pick byte/half/word,   write the
+ address to         arrives,            immediate,         ALU, MUL/DIV,        port A, stores,    sign extension,        register file,
+ RAM port B         stored in idinst    control unit,      branch comparator,   result mux         lafinal mux            forward
+                                        read registers     jump target
 ```
 
-- **Fetch → Decode:** the RAM's own output register holds the fetched instruction (the read is clocked), `idpc` holds its address. `killid` turns the instruction into a NOP after reset or a flush.
+- **Fetch → Fetch 2:** the PC is the RAM's read address; the RAM's output register catches the instruction at the clock edge (the read is clocked). The `if2` registers carry what belongs to it: its address (`if2pc`), the prediction (`if2pred`, `if2ctr`, `if2target`) and `killif2`.
+- **Fetch 2 → Decode:** `idinst` stores the instruction that came out of the RAM, and the `if2` values move into `idpc`, `idpred`, `idctr`, `idtarget` and `killid`. Decode starts from a register instead of the slow RAM output; this stage was added (Fetch used to feed Decode directly) because the RAM output → control unit path had become one of the longest in the CPU. `killid` turns the instruction into a NOP after reset or a flush.
 - **Decode → Execute:** the `ex` registers hold everything Execute needs: the two operand values (`exA`, `exB`), the ALU operation (`exop`), the immediate (`exdata`), the destination register (`exout`), the source register numbers (`exopregA`, `exopregB`, used for forwarding), `funct3` (`exf3`, for the branch comparator and the LSU), the instruction's address (`expc`) and the decoded control signals (`exwen`, `exload`, `exstore`, `exalusrc`, `exbranch`, `exjal`, `exjalr`, `exauipc`, `exwbsel`).
 - **Execute → Memory:** the `mem` registers: the ALU result (`memalu`, also the load/store address), the immediate (`memdata`, the LUI value), the value a store writes (`memA`), the return address (`mempc4` = PC + 4), `memf3`, the destination register (`memout`) and the control signals `memwen`, `memstore`, `memwbsel`.
 - **Memory → Load Align:** the `la` registers: the non-load result (`ladata`, from the result mux), the destination register (`lareg`), `laenable`, and what the LSU needs to format a load: the byte offset (`laoff` = address[1:0]), the load type (`laf3`) and `laload`. The RAM's port A output register holds the loaded word.
@@ -315,7 +316,7 @@ assign target = extrap ? mtvecout : exmret ? mepcout :
                 actualtaken ? expc + exdata : expc + 4;
 ```
 
-When a misprediction is found in Execute, `flushnow` is registered first (`redir`, `redirpc`) and acts one cycle later: the PC jumps to `redirpc`, `killid` turns the instruction in Decode into a NOP (`addi x0, x0, 0`) and the `ex` control signals are cleared, so the wrong instructions behind the branch are thrown away. Delaying the redirect by one cycle takes the branch comparator off the PC's path; meanwhile the wrong-path instruction in Execute is blocked from writing anything (registers, memory, CSRs, the predictor). A misprediction costs three cycles; a correct prediction costs nothing. A JALR's target comes from a register, so besides the direction its predicted target (`extarget`, carried down from Fetch) is compared with the real one. The JALR target has its own adder and wire (`jalrtarget`), so this check runs side by side with the branch comparator instead of after it: when it went through the `target` mux, which depends on the branch outcome, the two long paths were in series and Fmax fell from 68 to 65 MHz; with its own wire it rose to 73.5 MHz. JAL and JALR write their return address (`mempc4`) through the write-back mux.
+When a misprediction is found in Execute, `flushnow` is registered first (`redir`, `redirpc`) and acts one cycle later: the PC jumps to `redirpc`, `killif2` and `killid` turn the instructions in Fetch 2 and Decode into NOPs (`addi x0, x0, 0`) and the `ex` control signals are cleared, so the wrong instructions behind the branch are thrown away. Delaying the redirect by one cycle takes the branch comparator off the PC's path; meanwhile the wrong-path instruction in Execute is blocked from writing anything (registers, memory, CSRs, the predictor). A misprediction costs four cycles; a correct prediction costs nothing. A JALR's target comes from a register, so besides the direction its predicted target (`extarget`, carried down from Fetch) is compared with the real one. The JALR target has its own adder and wire (`jalrtarget`), so this check runs side by side with the branch comparator instead of after it: when it went through the `target` mux, which depends on the branch outcome, the two long paths were in series and Fmax fell from 68 to 65 MHz; with its own wire it rose to 73.5 MHz. JAL and JALR write their return address (`mempc4`) through the write-back mux.
 
 ### Branch prediction
 
@@ -468,7 +469,7 @@ CSRRS/CSRRC do not write when the rs1 field is 0, so `csrr rd, csr` (= `csrrs rd
 
 An instruction counts as retired when it leaves Execute (`exvalid && !stall`). `exvalid` marks real instructions, so bubbles and flushed instructions are not counted. For now writes to the counters are ignored. `mscratch`, `mtvec`, `mepc` and `mcause` are writable. Other addresses read as 0.
 
-**CoreMark:** **2.03 CoreMark/MHz**, about **149 CoreMark at 73.5 MHz** (clang `-O2`, `-march=rv32im_zba_zbb_zbs_zicsr`, simulated on the real source files, time measured with `mcycle`; CRCs match the reference). Moving the multiplier onto the DSP block took it from 1.19 to 1.85, and branch prediction to 2.04. The delayed branch redirect and the 2-cycle slow ALU path then gave back a few percent per MHz in exchange for a much faster clock (1.98 at 71.5 MHz), and JALR prediction brought it back to 2.03. The biggest remaining loss is load-use stalls (about 16% of the cycles): a load's value can only be used two cycles after it, because of the Load Align stage.
+**CoreMark:** **2.03 CoreMark/MHz**, about **149 CoreMark at 73.5 MHz** (clang `-O2`, `-march=rv32im_zba_zbb_zbs_zicsr`, simulated on the real source files, time measured with `mcycle`; CRCs match the reference). Moving the multiplier onto the DSP block took it from 1.19 to 1.85, and branch prediction to 2.04. The delayed branch redirect and the 2-cycle slow ALU path then gave back a few percent per MHz in exchange for a much faster clock (1.98 at 71.5 MHz), JALR prediction brought it back to 2.03, and the Fetch 2 stage (one more instruction thrown away on a misprediction) took it to 1.99. The biggest remaining loss is load-use stalls (about 16% of the cycles): a load's value can only be used two cycles after it, because of the Load Align stage.
 
 **Earlier measurement:** a C program (clang `-O2`: insertion sort of 200 numbers, CRC32, 8×8 matrix multiply) runs 89,338 instructions in 155,256 cycles: **IPC ≈ 0.58**, about **36 MIPS at 63 MHz** (the Fmax at that time). The main losses then were the 32-cycle multiplier, the 2-cycle taken-branch penalty and load-use stalls; the first two have since been fixed.
 
@@ -510,7 +511,7 @@ The rv32 `zext_h`, `sext_b` and `sext_h` tests reuse 64-bit test values. GNU as 
 
 ### Timing and size
 
-The Gowin timing report gives an Fmax of about 73.5 MHz on the Tang Nano 20K (the 8-bit Venom Extended reached 95 MHz). Moving the RAM into clocked block RAM first dropped it to 53 MHz, because a load's data went from the RAM through the LSU and forwarding into the ALU in one cycle. The Load Align stage split that path and brought it back to 63 MHz. Adding traps, the B and A extensions and branch prediction slowly pulled it down to 56 MHz; shortening the critical paths (SC result no longer forwarded from Memory, delayed predictor update, 3-cycle AMO, split ALU and forwarding decisions made one cycle early) brought it to 71.5 MHz. Working toward 100 MHz, `src/venom.sdc` now asks Gowin for a 10 ns clock and a long list of failing paths, which are grouped by where they start and end; the forwarding decisions were made fully one-hot, the multi-cycle flag precomputed and the JALR check moved off the branch comparator, which brought the report to about 73.5 MHz (the board runs at 69 MHz). The longest paths are now about 13.6 ns: forwarding → ALU → `memalu` and the slow ALU path, the ALU's `done` signal into `stall`, the JALR check into the redirect, and CSR writes. The 32-bit adder uses the FPGA's fast carry chain (`a + b + cin`). The design uses about 4,900 logic cells (24%), about 1,430 registers, 32 of 46 block RAMs, one DSP block and one PLL of the GW2AR-18.
+The Gowin timing report gives an Fmax of about 73.5 MHz on the Tang Nano 20K (the 8-bit Venom Extended reached 95 MHz). Moving the RAM into clocked block RAM first dropped it to 53 MHz, because a load's data went from the RAM through the LSU and forwarding into the ALU in one cycle. The Load Align stage split that path and brought it back to 63 MHz. Adding traps, the B and A extensions and branch prediction slowly pulled it down to 56 MHz; shortening the critical paths (SC result no longer forwarded from Memory, delayed predictor update, 3-cycle AMO, split ALU and forwarding decisions made one cycle early) brought it to 71.5 MHz. Working toward 100 MHz, `src/venom.sdc` now asks Gowin for a 10 ns clock and a long list of failing paths, which are grouped by where they start and end; the forwarding decisions were made fully one-hot, the multi-cycle flag precomputed and the JALR check moved off the branch comparator, which brought the report to about 73.5 MHz (the board runs at 69 MHz). The longest paths are now about 13.6 ns: forwarding → ALU → `memalu` and the slow ALU path, the ALU's `done` signal into `stall`, the JALR check into the redirect, and CSR writes. Precomputing the ALU's `done` signal and adding the Fetch 2 stage then removed the stall path and all paths that started at the RAM output. The remaining walls toward 100 MHz are the Execute stage itself (forwarding → ALU → result), the branch decision into the redirect, the load-use stall into the PC, and the AMO compare into the RAM write data. The 32-bit adder uses the FPGA's fast carry chain (`a + b + cin`). The design uses about 4,900 logic cells (24%), about 1,430 registers, 32 of 46 block RAMs, one DSP block and one PLL of the GW2AR-18.
 
 ## Source files
 
