@@ -297,8 +297,27 @@ module datapath(
                     ({32{fwdlaB}}&ladata) |
                     ({32{fwdwbB}}&wbdata) |
                     ({32{fwdnoneB}}&exB);
-    assign loadstall = ((exload || exsc) && (exout != 0) && ((exout == opregA) || (exout == opregB))) ||
-                   (((memwbsel == 2'b01) || memsc) && memwen && (memout != 0) && ((memout == opregA) || (memout == opregB)));
+    assign loadstall = preloadstall;
+    wire [4:0] nextrsA;
+    wire [4:0] nextrsB;
+    assign nextrsA = outinsmem[19:15];
+    assign nextrsB = outinsmem[24:20];
+    wire nextexhit = (memread || sc) && (outreg != 0) &&
+                     ((outreg == nextrsA) || (outreg == nextrsB));
+    wire nextmemhit = ((exwbsel == 2'b01) || exsc) && exwen && (exout != 0) &&
+                      ((exout == nextrsA) || (exout == nextrsB));
+    reg preloadstall;
+    always @(posedge clk) begin
+        if(reset || flush)
+            preloadstall <= 0;
+                else if(stall)
+            preloadstall <= ((exload || exsc) && (exout != 0) && ((exout == opregA) || (exout == opregB))) ||
+                            (amostall && ((memwbsel == 2'b01) || memsc) && memwen && (memout != 0) && ((memout == opregA) || (memout == opregB)));
+        else if(loadstall)
+            preloadstall <= ((exwbsel == 2'b01) || exsc) && exwen && (exout != 0) && ((exout == opregA) || (exout == opregB));
+        else
+            preloadstall <= !killif2 && (nextexhit || nextmemhit);
+    end
     wire [31:0] aluresult;
     wire aludone;
     wire ispoly;
