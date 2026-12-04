@@ -5,10 +5,6 @@
   </picture>
 </p>
 
-<p align="center">
-  <img src="docs/roadmap.svg" alt="Venom32 → Venom32 Pro → Venom32 Max" width="760">
-</p>
-
 # Venom32
 
 Venom32 is a 32-bit RISC-V processor written from scratch in Verilog. It implements the RV32I base instruction set with the M (multiply/divide), A (atomics), B (bit manipulation), Zicsr (control and status registers) and Zifencei extensions on a 7-stage pipeline. It is a learning project: the goal is to understand how a CPU works by designing every part of it by hand. It is developed with Gowin EDA on a Sipeed Tang Nano 20K, but the CPU core itself is plain Verilog and can be used on any FPGA.
@@ -19,6 +15,16 @@ Venom32 is a 32-bit RISC-V processor written from scratch in Verilog. It impleme
 > - `main`: **Venom**, the original 8-bit single-cycle CPU with its own 16-instruction set.
 > - `extended`: **Venom Extended**, the same 8-bit CPU with a 5-stage pipeline.
 > - `venom32` (this branch): **Venom32**, the pipelined core ported to 32-bit RISC-V.
+
+## Roadmap
+
+<p align="center">
+  <img src="docs/roadmap.svg" alt="Venom32 → Venom32 Pro → Venom32 Max" width="100%">
+</p>
+
+- **Venom32**: the current core (this branch).
+- **Venom32 Pro**: next step, a multi-issue version with specialized lanes (ALU lane, load/store lane), on the `venom32-pro` branch.
+- **Venom32 Max**: planned.
 
 ## Overview
 
