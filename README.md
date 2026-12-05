@@ -34,13 +34,13 @@ Venom32 is a 32-bit RISC-V processor written from scratch in Verilog. It impleme
 - Branch prediction in Fetch: a 64-entry branch target buffer with 2-bit counters predicts branches, JAL and JALR (JALR goes to the target it took last time), so a correctly predicted jump costs nothing. Branches and JALR targets are checked in Execute, and a misprediction costs 4 cycles
 - Split ALU: the common operations (add, sub, logic, shifts, compares) finish in one cycle; the less common B-extension operations take 2 cycles, which keeps the ALU's result mux short
 - Multiplier on the FPGA's DSP block (2 cycles) and a multi-cycle divider, both signed and unsigned; the pipeline stalls until they finish
-- Atomic instructions: LR/SC with a reservation register, and AMOs that read, compute and write back in three cycles in the Memory stage
+- Atomic instructions: LR/SC with a reservation register, and AMOs that read, compute and write back in four cycles in the Memory stage
 - Unified memory (von Neumann): one dual-port RAM of 64 KB holds both code and data. Port B fetches instructions, port A serves loads and stores. Reads are clocked, so the RAM maps onto the FPGA's block RAM
 - Byte, halfword and word loads and stores (LB, LH, LW, LBU, LHU, SB, SH, SW) through a load-store unit
 - UART (115200 baud) through memory-mapped I/O at `0xFFF0` / `0xFFF4`, a small UART bootloader in RAM at address 0, and a C SDK in [`sw/`](sw/README.md): write a program in C, compile it with clang and send it to the board over USB
 - The bootloader is loaded into RAM with `$readmemh` from four hex files, one per byte lane (`src/program0.hex` … `program3.hex`)
-- **On the Tang Nano 20K:** runs at **69 MHz** from the on-chip PLL; Gowin timing report Fmax about **73.5 MHz**, about 4,900 logic cells (24% of the chip), and the RAM uses 32 of the 46 block RAMs (BSRAM)
-- **Performance:** **1.99 CoreMark/MHz**, about **147 CoreMark** at 73.5 MHz (see [CoreMark](#csrs-and-performance-counters))
+- **On the Tang Nano 20K:** runs at **69 MHz** from the on-chip PLL; Gowin timing report Fmax about **74 MHz**, about 5,200 logic cells (25% of the chip), and the RAM uses 32 of the 46 block RAMs (BSRAM)
+- **Performance:** **1.99 CoreMark/MHz**, about **148 CoreMark** at 74 MHz (see [CoreMark](#csrs-and-performance-counters))
 - The low 8 bits of x1 are exposed as an output, and the board wrapper shows them on the LEDs
 
 ## Getting started
@@ -285,22 +285,18 @@ The result is chosen by a 4-input mux (`wbsel`). For loads the value comes from 
 
 The ALU is split in two so that its final result mux stays short:
 
-- **Fast path (1 cycle):** ADD, SUB, XOR, AND, OR, SLL, SRL, SRA, SLT, SLTU. These are about 90% of the ALU operations in real programs (measured on Embench). Their result (`fastres`) comes from a 10-input mux.
-- **Slow path (2 cycles):** the other 25 B-extension operations (SH1ADD … CPOP). Their result (`slowres`) is registered (`slowprod <= slowres`) and used in the next cycle.
+- **Fast path (1 cycle):** ADD, SUB, XOR, AND, OR, SLL, SRL, SRA, SLT, SLTU. These are about 90% of the ALU operations in real programs (measured on Embench).
+- **Slow path (2 cycles):** the other 25 B-extension operations (SH1ADD … CPOP). In the first cycle their operands are copied into `sa` and `sb`; in the second cycle `slowres` is computed from them.
 
-The results of everything that takes more than one cycle (multiplier, divider, slow path) are already in registers, so they are collected by their own small mux (`polyres`), and the final choice is only between two values:
+The result is chosen one-hot, the same way as the forwarding inputs. Which fast result to take is decided one cycle early, in Decode: `exfastsel <= (!csr && aluop < 10) ? (10'd1 << aluop) : 10'd0`, so exactly one of its 10 bits is set for a fast operation. The multi-cycle results (multiplier, divider, slow path: `polyres`) are picked by the registered `exispoly`, and a CSR read by `excsr`. Exactly one select is 1, so the whole choice is a single AND-OR instead of a chain of muxes:
 
 ```verilog
-assign isslow = (op >= ALUSH1ADD);
-always @(*) begin
-    if(ispoly)          // MUL/DIV or a slow B operation
-        result = polyres;
-    else
-        result = fastres;
-end
+fastres = ({32{fastsel[ALUADD]}} & addresult) | ({32{fastsel[ALUSUB]}} & diff) | ... ;
+result  = fastres | ({32{poly}} & polyres);                    // alu.v
+memalu <= ({32{excsr}} & csrdata) | aluresult;                 // datapath.v
 ```
 
-A slow operation reuses the multi-cycle mechanism of MUL/DIV (`ispoly`, `runi`, see [Multiplier and divider](#multiplier-and-divider)): in the first cycle the pipeline stalls and `slowres` is registered, in the second cycle `runi` is set and `done` is 1, so the instruction moves on. No extra ready flag is needed, because `runi` already waits exactly one cycle. On CoreMark this costs 1.8% more cycles; the shorter mux, together with the precomputed forwarding below, raised Fmax from 59 to 71.5 MHz.
+A slow operation reuses the multi-cycle mechanism of MUL/DIV (`ispoly`, `runi`, see [Multiplier and divider](#multiplier-and-divider)): in the first cycle the pipeline stalls and the two operands are copied into `sa` and `sb`; in the second cycle `slowres` is computed from `sa`/`sb`, `runi` is set and `done` is 1, so the instruction moves on. Copying the operands first keeps the forwarding mux and the heavy slow operations (CPOP, CLZ, rotates) out of the same cycle. No extra ready flag is needed, because `runi` already waits exactly one cycle. On CoreMark this costs 1.8% more cycles; the shorter mux, together with the precomputed forwarding below, raised Fmax from 59 to 71.5 MHz.
 
 ### Branches and jumps
 
@@ -387,14 +383,21 @@ assign exfwdA = ({32{fwdmemaluA}}  & memalu)  |
 
 ### Load-use stall
 
-A load's value is ready to forward only in Write-back. An instruction that needs it must wait in Decode while the load is in Execute or Memory:
+A load's value is ready to forward only in Write-back. An instruction that needs it must wait in Decode while the load is in Execute or Memory. The condition is: the load in Execute (or Memory) writes a register that the instruction in Decode reads.
+
+Checking this in Decode itself put a long chain in one cycle (Decode's instruction → its source registers → compare → `stall` → PC → predictor). So the decision is made one cycle early and kept in a flip-flop, `preloadstall`, and `loadstall` simply reads it:
+
+- **Normal cycle:** everyone moves one step, so next cycle's Decode instruction is the one now coming out of the RAM in Fetch 2 (its `rs1`/`rs2` are always at bits [19:15]/[24:20], no decoding needed), next cycle's Execute is today's Decode, and next cycle's Memory is today's Execute. If the Fetch 2 instruction will be killed (`killif2`), there is no reason to wait.
+- **`stall` cycle** (MUL/DIV/AMO): Decode and Execute hold, Memory becomes a bubble unless an AMO is waiting there.
+- **`loadstall` cycle:** Decode holds, a bubble goes into Execute and today's Execute moves to Memory.
 
 ```verilog
-assign loadstall = ((exload || exsc) && (exout != 0) && ((exout == opregA) || (exout == opregB))) ||
-                   (((memwbsel == 2'b01) || memsc) && memwen && (memout != 0) && ((memout == opregA) || (memout == opregB)));
+assign loadstall = preloadstall;
+// normal cycle:
+preloadstall <= !killif2 && (nextexhit || nextmemhit);   // compares against outinsmem[19:15] / [24:20]
 ```
 
-When `loadstall` is 1, the PC and Decode hold, and a bubble goes into Execute. The instruction right after a load waits 2 cycles, one with an instruction in between waits 1, and with two in between there is no wait.
+When `loadstall` is 1, the PC and Decode hold, and a bubble goes into Execute. The instruction right after a load waits 2 cycles, one with an instruction in between waits 1, and with two in between there is no wait. In simulation `preloadstall` was checked against the old, directly computed `loadstall` on every cycle of the riscv-tests and CoreMark before switching over.
 
 ### Multiplier and divider
 
@@ -425,17 +428,20 @@ All atomic instructions use the opcode `0101111`. The operation is chosen by `fu
 ```verilog
 wire scok = memsc && resvalid && (resaddr == memalu);
 // RAM write enable: normal stores, successful SCs, and the write cycle of an AMO
-.wrtenable((memstore && (!memsc || scok)) || (memamo && amoctn == 2'd2)),
+.wrtenable((memstore && (!memsc || scok)) || (memamo && amoctn == 2'd3)),
 ```
 
-**AMOs (Zaamo).** An AMO reads a word, combines it with `rs2` and writes the result back, all to one address, and returns the old value in `rd`. Because RAM reads are clocked, the AMO stays in the Memory stage for three cycles, counted by `amoctn`:
+**AMOs (Zaamo).** An AMO reads a word, combines it with `rs2` and writes the result back, all to one address, and returns the old value in `rd`. Because RAM reads are clocked, the AMO stays in the Memory stage for four cycles, counted by `amoctn`:
 
 1. **Read cycle** (`amoctn = 0`): the RAM reads the word. `amostall` holds the PC, Decode and Execute, keeps the AMO in Memory and sends a bubble into Load Align.
 2. **Hold cycle** (`amoctn = 1`): the old word is on the RAM output (`loaddata`) and is copied into the register `amoold`.
-3. **Write cycle** (`amoctn = 2`): `amoresult` is computed from `amoold` and `rs2` (add, swap, xor, and, or, min, max, minu, maxu) and written back. Computing from a register instead of straight from the RAM output keeps the RAM read → compute → RAM write path out of a single cycle.
+3. **Compute cycle** (`amoctn = 2`): `amoresult` is computed from `amoold` and `rs2` (add, swap, xor, and, or, min, max, minu, maxu) and stored in a register (`amoresult` is written in an `always @(posedge clk)` block).
+4. **Write cycle** (`amoctn = 3`): the registered `amoresult` is written back to the RAM.
+
+Computing from a register instead of straight from the RAM output keeps the RAM read → compute → RAM write path out of a single cycle, and registering the result keeps the 32-bit compare of AMOMIN/AMOMAX away from the RAM's write port.
 
 ```verilog
-wire amostall = memamo && (amoctn != 2'd2);
+wire amostall = memamo && (amoctn != 2'd3);
 wire stall    = (runi ? !aludone : ispoly) || amostall;
 ```
 
@@ -479,7 +485,7 @@ CSRRS/CSRRC do not write when the rs1 field is 0, so `csrr rd, csr` (= `csrrs rd
 
 An instruction counts as retired when it leaves Execute (`exvalid && !stall`). `exvalid` marks real instructions, so bubbles and flushed instructions are not counted. For now writes to the counters are ignored. `mscratch`, `mtvec`, `mepc` and `mcause` are writable. Other addresses read as 0.
 
-**CoreMark:** **2.03 CoreMark/MHz**, about **149 CoreMark at 73.5 MHz** (clang `-O2`, `-march=rv32im_zba_zbb_zbs_zicsr`, simulated on the real source files, time measured with `mcycle`; CRCs match the reference). Moving the multiplier onto the DSP block took it from 1.19 to 1.85, and branch prediction to 2.04. The delayed branch redirect and the 2-cycle slow ALU path then gave back a few percent per MHz in exchange for a much faster clock (1.98 at 71.5 MHz), JALR prediction brought it back to 2.03, and the Fetch 2 stage (one more instruction thrown away on a misprediction) took it to 1.99. The biggest remaining loss is load-use stalls (about 16% of the cycles): a load's value can only be used two cycles after it, because of the Load Align stage.
+**CoreMark:** **1.99 CoreMark/MHz**, about **148 CoreMark at 74 MHz** (clang `-O2`, `-march=rv32im_zba_zbb_zbs_zicsr`, simulated on the real source files, time measured with `mcycle`; CRCs match the reference). Moving the multiplier onto the DSP block took it from 1.19 to 1.85, and branch prediction to 2.04. The delayed branch redirect and the 2-cycle slow ALU path then gave back a few percent per MHz in exchange for a much faster clock (1.98 at 71.5 MHz), JALR prediction brought it back to 2.03, and the Fetch 2 stage (one more instruction thrown away on a misprediction) took it to 1.99 (the later speed-ups, precomputed load-use stall, registered AMO result, `sa`/`sb` and the one-hot result select, did not change it). The biggest remaining loss is load-use stalls (about 16% of the cycles): a load's value can only be used two cycles after it, because of the Load Align stage.
 
 **Earlier measurement:** a C program (clang `-O2`: insertion sort of 200 numbers, CRC32, 8×8 matrix multiply) runs 89,338 instructions in 155,256 cycles: **IPC ≈ 0.58**, about **36 MIPS at 63 MHz** (the Fmax at that time). The main losses then were the 32-cycle multiplier, the 2-cycle taken-branch penalty and load-use stalls; the first two have since been fixed.
 
@@ -521,7 +527,7 @@ The rv32 `zext_h`, `sext_b` and `sext_h` tests reuse 64-bit test values. GNU as 
 
 ### Timing and size
 
-The Gowin timing report gives an Fmax of about 73.5 MHz on the Tang Nano 20K (the 8-bit Venom Extended reached 95 MHz). Moving the RAM into clocked block RAM first dropped it to 53 MHz, because a load's data went from the RAM through the LSU and forwarding into the ALU in one cycle. The Load Align stage split that path and brought it back to 63 MHz. Adding traps, the B and A extensions and branch prediction slowly pulled it down to 56 MHz; shortening the critical paths (SC result no longer forwarded from Memory, delayed predictor update, 3-cycle AMO, split ALU and forwarding decisions made one cycle early) brought it to 71.5 MHz. Working toward 100 MHz, `src/venom.sdc` now asks Gowin for a 10 ns clock and a long list of failing paths, which are grouped by where they start and end; the forwarding decisions were made fully one-hot, the multi-cycle flag precomputed and the JALR check moved off the branch comparator, which brought the report to about 73.5 MHz (the board runs at 69 MHz). The longest paths are now about 13.6 ns: forwarding → ALU → `memalu` and the slow ALU path, the ALU's `done` signal into `stall`, the JALR check into the redirect, and CSR writes. Precomputing the ALU's `done` signal and adding the Fetch 2 stage then removed the stall path and all paths that started at the RAM output. The remaining walls toward 100 MHz are the Execute stage itself (forwarding → ALU → result), the branch decision into the redirect, the load-use stall into the PC, and the AMO compare into the RAM write data. The 32-bit adder uses the FPGA's fast carry chain (`a + b + cin`). The design uses about 4,900 logic cells (24%), about 1,430 registers, 32 of 46 block RAMs, one DSP block and one PLL of the GW2AR-18.
+The Gowin timing report gives an Fmax of about 74 MHz on the Tang Nano 20K (the 8-bit Venom Extended reached 95 MHz). Moving the RAM into clocked block RAM first dropped it to 53 MHz, because a load's data went from the RAM through the LSU and forwarding into the ALU in one cycle. The Load Align stage split that path and brought it back to 63 MHz. Adding traps, the B and A extensions and branch prediction slowly pulled it down to 56 MHz; shortening the critical paths (SC result no longer forwarded from Memory, delayed predictor update, 3-cycle AMO, split ALU and forwarding decisions made one cycle early) brought it to 71.5 MHz. Working toward 100 MHz, `src/venom.sdc` now asks Gowin for a 10 ns clock and a long list of failing paths, which are grouped by where they start and end; the forwarding decisions were made fully one-hot, the multi-cycle flag precomputed and the JALR check moved off the branch comparator, which brought the report to about 73.5 MHz. The longest paths are now about 13.6 ns: forwarding → ALU → `memalu` and the slow ALU path, the ALU's `done` signal into `stall`, the JALR check into the redirect, and CSR writes. Precomputing the ALU's `done` signal and adding the Fetch 2 stage then removed the stall path and all paths that started at the RAM output. Precomputing the load-use stall (`preloadstall`, a flip-flop computed one cycle early), registering the AMO result (AMOs take 4 cycles), copying the slow ALU path's operands into `sa`/`sb` first, and selecting the ALU result one-hot (`exfastsel`, decided in Decode, with the multi-cycle and CSR results in the same AND-OR) brought it to about **74 MHz** (the board runs at 69 MHz). The remaining walls toward 100 MHz are the slow ALU operations themselves (CPOP/CLZ/CTZ), the Execute stage (forwarding → ALU → result), the branch decision into the redirect, and the divider's inputs. The 32-bit adder uses the FPGA's fast carry chain (`a + b + cin`). The design uses about 5,200 logic cells (25%), about 1,590 registers, 32 of 46 block RAMs, one DSP block and one PLL of the GW2AR-18.
 
 ## Source files
 
