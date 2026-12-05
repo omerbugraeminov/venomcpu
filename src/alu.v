@@ -7,7 +7,9 @@ module alu(
     input start,
     output reg done,
     output reg ispoly,
-    output reg [31:0] result
+    output reg [31:0] result,
+    input [9:0] fastsel,
+    input poly
     );
     `include "aluopcodes.vh"
     wire isslow;
@@ -77,20 +79,17 @@ module alu(
     end
     
     always @(*) begin
-    
-    case(op)
-    ALUADD:  fastres = addresult;
-    ALUSUB:  fastres = diff;
-    ALUXOR:  fastres = a^b;
-    ALUAND:  fastres = a&b;
-    ALUOR:   fastres = a|b;
-    ALUSLL:  fastres = a << b[4:0];
-    ALUSRL:  fastres = a >> b[4:0];
-    ALUSRA:  fastres = $signed(a) >>> b[4:0];
-    ALUSLT:  fastres = ($signed(a) < $signed(b)) ? 32'd1:32'd0;
-    ALUSLTU: fastres = (a<b) ? 32'd1:32'd0;
-    default: fastres = 32'd0;
-    endcase
+
+    fastres = ({32{fastsel[ALUADD]}} & addresult) |
+              ({32{fastsel[ALUSUB]}} & diff) |
+              ({32{fastsel[ALUXOR]}} & (a^b)) |
+              ({32{fastsel[ALUAND]}} & (a&b)) |
+              ({32{fastsel[ALUOR]}}  & (a|b)) |
+              ({32{fastsel[ALUSLL]}} & (a<<b[4:0])) |
+              ({32{fastsel[ALUSRL]}} & (a>>b[4:0])) |
+              ({32{fastsel[ALUSRA]}} & $unsigned($signed(a) >>> b[4:0])) |
+              ({32{fastsel[ALUSLT]}} & (($signed(a) < $signed(b)) ? 32'd1 : 32'd0)) |
+              ({32{fastsel[ALUSLTU]}} & ((a<b)) ? 32'd1:32'd0);
 
     end
     always @(*) begin
@@ -161,10 +160,7 @@ module alu(
         endcase
     end
     always @(*) begin
-        if(ispoly)
-            result = polyres;
-        else
-            result = fastres;
+        result = fastres | ({32{poly}} & polyres);
     end
     always @(*) begin
         if(runmul)

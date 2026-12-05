@@ -10,6 +10,7 @@ module datapath(
     input rxready,
     output rxclear
 );
+    reg [9:0] exfastsel;
     wire [31:0] jalrtarget;
     reg [15:0] idtarget;
     reg [15:0] extarget;
@@ -334,7 +335,9 @@ module datapath(
         .op(exop),
         .result(aluresult),
         .done(aludone),
-        .ispoly(ispoly)
+        .ispoly(ispoly),
+        .poly(exispoly),
+        .fastsel(exfastsel)
     );
     wire [31:0] loaddata;
     assign lafinal = laload ? (lauart ? {30'd0, rxready, ubusy} : larx ? {24'd0, rxdata} : loaddata) : ladata;
@@ -552,6 +555,7 @@ module datapath(
             exA <= fwdA;
             exB <= fwdB;
             exop <= aluop;
+            exfastsel <= (!csr && aluop < 10) ? (10'd1 << aluop) : 10'd0;
             exdata <= data;
             exout <= outreg;
             exwen <= regwrite;
@@ -598,7 +602,7 @@ end
             memamo <= 0;
             memf5 <= 0;
         end else if (!amostall) begin
-            memalu <= excsr ? csrdata : aluresult;
+            memalu <= ({32{excsr}} & csrdata) | aluresult;
             memdata <= exdata;
             memA <= exfwdB;
             memout <= exout;
