@@ -43,7 +43,7 @@ module datapath(
     reg examo;
     reg [4:0] exf5;
     reg memamo;
-    assign amostall = memamo && (amoctn != 2'd2);
+    assign amostall = memamo && (amoctn != 2'd3);
     reg [4:0] memf5;
     wire lr;
     wire sc;
@@ -341,7 +341,7 @@ module datapath(
     lsu lsu(
         .clk(clk),
         .address(memalu),
-        .wrtenable((memstore && (!memsc || scok)) || (memamo && amoctn == 2'd2)),
+        .wrtenable((memstore && (!memsc || scok)) || (memamo && amoctn == 2'd3)),
         .wrtdata(memamo ? amoresult : memA),
         .funct3(memf3),
         .loaddata(loaddata),
@@ -359,18 +359,18 @@ module datapath(
     .muxrslt(muxresult),
     .d(mempc4)
     );
-    always @(*) begin
+    always @(posedge clk) begin
         case(memf5)
-            5'b00000: amoresult = amoold + memA;
-            5'b00001: amoresult = memA;
-            5'b00100: amoresult = amoold^memA;
-            5'b01100: amoresult = amoold&memA;
-            5'b01000: amoresult = amoold|memA;
-            5'b10000: amoresult = ($signed(amoold) < $signed (memA)) ? amoold: memA;
-            5'b10100: amoresult = ($signed(amoold) < $signed(memA)) ? memA : amoold;
-            5'b11000: amoresult = (amoold < memA) ? amoold : memA;
-            5'b11100: amoresult = (amoold < memA) ? memA : amoold;
-            default: amoresult = memA;
+            5'b00000: amoresult <= amoold + memA;
+            5'b00001: amoresult <= memA;
+            5'b00100: amoresult <= amoold^memA;
+            5'b01100: amoresult <= amoold&memA;
+            5'b01000: amoresult <= amoold|memA;
+            5'b10000: amoresult <= ($signed(amoold) < $signed (memA)) ? amoold: memA;
+            5'b10100: amoresult <= ($signed(amoold) < $signed(memA)) ? memA : amoold;
+            5'b11000: amoresult <= (amoold < memA) ? amoold : memA;
+            5'b11100: amoresult <= (amoold < memA) ? memA : amoold;
+            default:  amoresult <= memA;
         endcase
     end
     always @(posedge clk) begin
