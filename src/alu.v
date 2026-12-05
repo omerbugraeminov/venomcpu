@@ -12,6 +12,8 @@ module alu(
     `include "aluopcodes.vh"
     wire isslow;
     assign isslow = (op >= ALUSH1ADD);
+    reg [31:0] sa;
+    reg [31:0] sb;
     wire addcout;
     wire [31:0] addresult;
     adder32bit adder(
@@ -59,18 +61,19 @@ module alu(
     reg rundiv;
     reg [5:0] clzv, ctzv, cpopv;
     reg [31:0] slowres;
-    reg [31:0] slowprod;
     reg [31:0] polyres;
     reg [31:0] fastres;
     integer i, j, k;
 
     always @(posedge clk) begin
-        if(reset)
+        if(reset) begin
             rundiv <= 0;
             runmul <= 0;
-        if(start)
+        end
+        if(start) begin
             runmul <= (op<=6'd13 && op>=6'd10);
             rundiv <= (op<=6'd17 && op>=6'd14);
+        end
     end
     
     always @(*) begin
@@ -94,35 +97,38 @@ module alu(
 
     slowres = 32'd0;
     case(op)
-    ALUSH1ADD: slowres = (a << 1) + b;
-    ALUSH2ADD: slowres = (a << 2)+ b;
-    ALUSH3ADD: slowres = (a << 3) + b;
-    ALUBSET: slowres = a | (1<< b[4:0]);
-    ALUBCLR: slowres = a & ~(1 << b[4:0]);
-    ALUBINV: slowres = a ^(1 << b[4:0]);
-    ALUBEXT: slowres = (a >> b[4:0]) &1;
-    ALUANDN: slowres = a & (~b);
-    ALUORN: slowres = a|~b;
-    ALUXNOR: slowres = ~(a^b);
-    ALUMIN: slowres = ($signed(a)<$signed(b)) ? a:b;
-    ALUMINU: slowres = (a<b) ? a:b;
-    ALUMAX: slowres = ($signed(a)>$signed(b)) ? a:b;
-    ALUMAXU: slowres = (a>b) ? a:b;
-    ALUZEXTH: slowres = {16'd0, a[15:0]};
-    ALUROL: slowres = (a << b[4:0]) | (a>>(32-b[4:0]));
-    ALUROR: slowres = (a >> b[4:0])|  (a<<(32-b[4:0]));
-    ALURORI: slowres = (a >> b[4:0])|  (a<<(32-b[4:0]));
-    ALUREV8: slowres = {a[7:0], a[15:8], a[23:16], a[31:24]};
-    ALUORCB: slowres = {{8{|a[31:24]}}, {8{|a[23:16]}}, {8{|a[15:8]}}, {8{|a[7:0]}}};
-    ALUSEXTH: slowres = {{16{a[15]}}, a[15:0]};
-    ALUSEXTB: slowres = {{24{a[7]}}, a[7:0]}; 
+    ALUSH1ADD: slowres = (sa << 1) + sb;
+    ALUSH2ADD: slowres = (sa << 2)+ sb;
+    ALUSH3ADD: slowres = (sa << 3) + sb;
+    ALUBSET: slowres = sa | (1<< sb[4:0]);
+    ALUBCLR: slowres = sa & ~(1 << sb[4:0]);
+    ALUBINV: slowres = sa ^(1 << sb[4:0]);
+    ALUBEXT: slowres = (sa >> sb[4:0]) &1;
+    ALUANDN: slowres = sa & (~sb);
+    ALUORN: slowres = sa|~sb;
+    ALUXNOR: slowres = ~(sa^sb);
+    ALUMIN: slowres = ($signed(sa)<$signed(sb)) ? sa:sb;
+    ALUMINU: slowres = (sa<sb) ? sa:sb;
+    ALUMAX: slowres = ($signed(sa)>$signed(sb)) ? sa:sb;
+    ALUMAXU: slowres = (sa>sb) ? sa:sb;
+    ALUZEXTH: slowres = {16'd0, sa[15:0]};
+    ALUROL: slowres = (sa << sb[4:0]) | (sa>>(32-sb[4:0]));
+    ALUROR: slowres = (sa >> sb[4:0])|  (sa<<(32-sb[4:0]));
+    ALURORI: slowres = (sa >> sb[4:0])|  (sa<<(32-sb[4:0]));
+    ALUREV8: slowres = {sa[7:0], sa[15:8], sa[23:16], sa[31:24]};
+    ALUORCB: slowres = {{8{|sa[31:24]}}, {8{|sa[23:16]}}, {8{|sa[15:8]}}, {8{|sa[7:0]}}};
+    ALUSEXTH: slowres = {{16{sa[15]}}, sa[15:0]};
+    ALUSEXTB: slowres = {{24{sa[7]}}, sa[7:0]}; 
     ALUCLZ: slowres = {26'd0, clzv};
     ALUCTZ: slowres = {26'd0, ctzv};
     ALUCPOP: slowres = {26'd0, cpopv};
     endcase
     end
     always @(posedge clk) begin
-        slowprod <= slowres;
+        if(start) begin
+            sa <= a;
+            sb <= b;
+        end
     end
         always @(*) begin
         if (op>= ALUMUL && op <= ALUREMU || isslow)
@@ -133,17 +139,17 @@ module alu(
         always @(*) begin
             cpopv = 0;
             for(i=0;i<32;i=i+1)
-                cpopv = cpopv + a[i];
+                cpopv = cpopv + sa[i];
         end
         always @(*) begin
             clzv = 32;
             for(j=0;j<32;j=j+1)
-                if(a[j]) clzv = 31 - j;
+                if(sa[j]) clzv = 31 - j;
         end
         always @(*) begin
             ctzv = 32;
             for(k=31;k>=0;k=k-1)
-                if(a[k]) ctzv = k;
+                if(sa[k]) ctzv = k;
         end
     always @(*) begin
         case(op)
@@ -151,7 +157,7 @@ module alu(
             ALUMULH, ALUMULHU, ALUMULHSU: polyres = multresult[63:32];
             ALUDIV, ALUDIVU: polyres = quotient;
             ALUREM, ALUREMU: polyres = divresult;
-            default: polyres = slowprod;
+            default: polyres = slowres;
         endcase
     end
     always @(*) begin
