@@ -9,7 +9,38 @@ module datapath(
     input [7:0] rxdata,
     input rxready,
     output rxclear
-);
+);  
+    reg [5:0] ex2op;
+    reg [9:0] ex2fastsel;
+    reg ex2ispoly;
+    reg [2:0] ex2f3;
+    reg [4:0] ex2f5;
+    reg ex2branch;
+    reg ex2jal;
+    reg ex2jalr;
+    reg ex2pred;
+    reg [15:0]ex2target;
+    reg [1:0] ex2ctr;
+    reg ex2csr;
+    reg ex2valid;
+    reg ex2ecall;
+    reg ex2ebreak;
+    reg ex2mret;
+    reg ex2store;
+    reg ex2load;
+    reg ex2lr;
+    reg ex2sc;
+    reg ex2amo;
+    reg ex2wen;
+    reg [1:0] ex2wbsel;
+    reg [4:0] ex2out;
+    reg [31:0] ex2data;
+    reg [31:0] ex2pc;
+    reg [4:0] ex2opregA;
+    reg [31:0] ex2A;
+    reg [31:0] ex2B;
+    reg [31:0] ex2fwdA;
+    reg [31:0] ex2fwdB;
     reg [9:0] exfastsel;
     wire [31:0] jalrtarget;
     reg [15:0] idtarget;
@@ -718,6 +749,59 @@ end
         .mtvecout(mtvecout),
         .mepcout(mepcout)
     );
+    always @(posedge clk) begin
+        if(reset || flush) begin
+            ex2wen <= 0;
+            ex2store <= 0;
+            exload <= 0;
+            ex2lr <= 0;
+            ex2sc <= 0;
+            ex2amo <= 0;
+            ex2branch <= 0;
+            ex2jal <= 0;
+            ex2jalr <= 0;
+            ex2csr <= 0;
+            ex2valid <= 0;
+            ex2ecall <= 0;
+            ex2mret <= 0;
+            ex2ebreak <= 0;
+            ex2ispoly <= 0;
+            ex2pred <= 0;
+        end
+        else if(stall)
+        else begin
+            ex2A <= aluA;
+            ex2B <= aluimmb;
+            ex2fwdA <= exfwdA;
+            ex2fwdB <= exfwdB;
+            ex2op <= exop;
+            ex2fastsel <= exfastsel;
+            ex2ispoly <= exispoly;
+            ex2f3 <= exf3;
+            ex2f5 <= exf5;
+            ex2branch <= exbranch;
+            ex2jal <= exjal;
+            ex2jalr <= exjalr;
+            ex2pred <= expred;
+            ex2target <= extarget;
+            ex2ctr <= exctr;
+            ex2csr <= ex2csr;
+            ex2valid <= exvalid;
+            ex2ecall <= execall;
+            ex2ebreak <= exebreak;
+            ex2mret <= exmret;
+            ex2store <= exstore;
+            ex2laod <= exload;
+            ex2lr <= exlr;
+            ex2sc <= exsc;
+            ex2amo <= examo;
+            ex2wen <= exwen;
+            ex2wbsel <= exwbsel;
+            ex2out <= exout;
+            ex2data <= exdata;
+            ex2pc <= expc;
+            ex2opregA <= exopregA;
+        end
 endmodule
 
 
