@@ -58,7 +58,7 @@ module datapath(
     reg [31:0] redirpc;
     wire [31:0] rastop;//tahmin
     wire rasredir;
-    wire flushnow = (mispred || extrap || exmret) && !amostall && !redir;
+    wire flushnow = (mispred || ex2trap || ex2mret) && !amostall && !redir;
     wire flush = redir;
     always @(posedge clk) begin
         if(reset)
@@ -128,13 +128,13 @@ module datapath(
     reg [1:0] memwbsel;
     wire [31:0] data;
     wire [31:0] pc;
-    wire polystart = exispoly&&!runi&&!flush;
+    wire polystart = ex2ispoly&&!runi&&!flush;
     wire loadstall;
-    wire stall = (runi ? !aludone : (exispoly&&!flush)) || amostall;
+    wire stall = (runi ? !aludone : (ex2ispoly&&!flush)) || amostall;
     wire [31:0] muxresult;
     wire [31:0] mtvecout;
     wire [31:0] mepcout;
-    wire extrap = execall || exebreak;
+    wire ex2trap = ex2ecall || ex2ebreak;
     reg resvalid;
     reg [31:0] resaddr;
     wire scok = memsc && resvalid && (resaddr == memalu);
@@ -166,11 +166,11 @@ module datapath(
         .predtaken(predtaken),
         .predtarget(predtarget),
         .predctr(predctr),
-        .upd((exbranch || exjal || exjalr) && !stall && !flush),
-        .updpc(expc),
+        .upd((ex2branch || ex2jal || ex2jalr) && !stall && !flush),
+        .updpc(ex2pc),
         .updtaken(actualtaken),
-        .updtarget(exjalr ? target : expc + exdata),
-        .updctr(exctr)
+        .updtarget(ex2jalr ? target : ex2pc + ex2data),
+        .updctr(ex2ctr)
     );
     wire [31:0] outinsmem;
     wire [6:0] opcode;
@@ -180,7 +180,7 @@ module datapath(
     wire [2:0] funct3;
     wire [6:0] funct7;
     wire [4:0] funct5;
-    assign jalrtarget = (exdata + exfwdA) & ~32'd1;
+    assign jalrtarget = (ex2data + ex2fwdA) & ~32'd1;
     assign funct5 = funct7[6:2];
     instructions inst(
         .inst(instid),
@@ -287,9 +287,9 @@ module datapath(
     wire nextmemwen;
     wire [4:0] nextmemreg;
     wire [1:0] nextmemwbsel;
-    assign nextmemwbsel = pipemove ? exwbsel: memwbsel;
-    assign nextmemwen = pipemove ? exwen: (amostall && memwen);
-    assign nextmemreg = pipemove ? exout: memout;
+    assign nextmemwbsel = pipemove ? ex2wbsel: memwbsel;
+    assign nextmemwen = pipemove ? ex2wen: (amostall && memwen);
+    assign nextmemreg = pipemove ? ex2out: memout;
     wire nextlawen;
     assign nextlawen = memwen && !amostall && (memwbsel != 2'b01);
     wire memhitA;
@@ -351,21 +351,25 @@ module datapath(
     wire [4:0] nextrsB;
     assign nextrsA = outinsmem[19:15];
     assign nextrsB = outinsmem[24:20];
-    wire nextexhit = (memread || sc) && (outreg != 0) &&
-                     ((outreg == nextrsA) || (outreg == nextrsB));
+    wire nextexhit = regwrite && (outreg != 0) &&
+                      ((outreg == nextrsA) || (outreg == nextrsB));
     wire nextmemhit = ((exwbsel == 2'b01) || exsc) && exwen && (exout != 0) &&
                       ((exout == nextrsA) || (exout == nextrsB));
+    wire nextex2hit = ((ex2wbsel == 2'b01) || ex2sc) && ex2wen && (ex2out != 0) &&
+                      ((ex2out == nextrsA) || (ex2out == nextrsB));
+    wire ex2loadhit = ((ex2wbsel == 2'b01) || ex2sc) && ex2wen && (ex2out != 0) &&
+                      ((ex2out == opregA) || (ex2out == opregB));
     reg preloadstall;
     always @(posedge clk) begin
         if(reset || flush)
             preloadstall <= 0;
                 else if(stall)
-            preloadstall <= ((exload || exsc) && (exout != 0) && ((exout == opregA) || (exout == opregB))) ||
+            preloadstall <= (exwen && (exout != 0) && ((exout == opregA) || (exout == opregB))) || ex2loadhit ||
                             (amostall && ((memwbsel == 2'b01) || memsc) && memwen && (memout != 0) && ((memout == opregA) || (memout == opregB)));
         else if(loadstall)
-            preloadstall <= ((exwbsel == 2'b01) || exsc) && exwen && (exout != 0) && ((exout == opregA) || (exout == opregB));
+            preloadstall <= (((exwbsel == 2'b01) || exsc) && exwen && (exout != 0) && ((exout == opregA) || (exout == opregB))) || ex2loadhit;
         else
-            preloadstall <= !killif2 && (nextexhit || nextmemhit);
+            preloadstall <= !killif2 && (nextexhit || nextmemhit || nextex2hit);
     end
     wire [31:0] aluresult;
     wire aludone;
@@ -378,14 +382,14 @@ module datapath(
         .clk(clk),
         .reset(reset),
         .start(polystart),
-        .a(aluA),
-        .b(aluimmb),
-        .op(exop),
+        .a(ex2A),
+        .b(ex2B),
+        .op(ex2op),
         .result(aluresult),
         .done(aludone),
         .ispoly(ispoly),
-        .poly(exispoly),
-        .fastsel(exfastsel)
+        .poly(ex2ispoly),
+        .fastsel(ex2fastsel)
     );
     wire [31:0] loaddata;
     assign lafinal = laload ? (lauart ? {30'd0, rxready, ubusy} : larx ? {24'd0, rxdata} : loaddata) : ladata;
@@ -448,7 +452,7 @@ module datapath(
         if (reset)
             runi <= 1'b0;
         else if (!runi) begin
-                if(exispoly)
+                if(ex2ispoly)
                     runi <= 1'b1;
         end
         else begin
@@ -658,19 +662,19 @@ end
             memamo <= 0;
             memf5 <= 0;
         end else if (!amostall) begin
-            memalu <= ({32{excsr}} & csrdata) | aluresult;
-            memdata <= exdata;
-            memA <= exfwdB;
-            memout <= exout;
-            memwen   <= exwen   && !stall && !flush;
-            memstore <= exstore && !stall && !flush;
-            memlr    <= exlr    && !stall && !flush;
-            memsc    <= exsc    && !stall && !flush;
-            memamo   <= examo   && !stall && !flush;
-            memwbsel <= exwbsel;
-            mempc4 <= expc + 4;
-            memf3 <= exf3;
-            memf5 <= exf5;
+            memalu <= ({32{ex2csr}} & csrdata) | aluresult;
+            memdata <= ex2data;
+            memA <= ex2fwdB;
+            memout <= ex2out;
+            memwen   <= ex2wen   && !stall && !flush;
+            memstore <= ex2store && !stall && !flush;
+            memlr    <= ex2lr    && !stall && !flush;
+            memsc    <= ex2sc    && !stall && !flush;
+            memamo   <= ex2amo   && !stall && !flush;
+            memwbsel <= ex2wbsel;
+            mempc4 <= ex2pc + 4;
+            memf3 <= ex2f3;
+            memf5 <= ex2f5;
         end
     end
     localparam BEQ = 3'b000;
@@ -680,38 +684,38 @@ end
     localparam BLTU = 3'b110;
     localparam BGEU = 3'b111;
     always @(*) begin
-        if(exf3 == BEQ) begin
-            if(exfwdA == exfwdB)
+        if(ex2f3 == BEQ) begin
+            if(ex2fwdA == ex2fwdB)
                 istkn = 1;
             else
                 istkn = 0;
             end
-        else if (exf3 == BNE) begin
-            if(exfwdA != exfwdB)
+        else if (ex2f3 == BNE) begin
+            if(ex2fwdA != ex2fwdB)
                 istkn = 1;
             else 
                 istkn = 0;
             end
-        else if (exf3 == BLT) begin
-            if($signed(exfwdA) < $signed(exfwdB))
+        else if (ex2f3 == BLT) begin
+            if($signed(ex2fwdA) < $signed(ex2fwdB))
                 istkn = 1;
             else 
                 istkn = 0;
             end
-        else if (exf3 == BGE) begin
-            if($signed(exfwdA) >= $signed(exfwdB))
+        else if (ex2f3 == BGE) begin
+            if($signed(ex2fwdA) >= $signed(ex2fwdB))
                 istkn = 1;
             else 
                 istkn = 0;
             end
-        else if(exf3 == BLTU) begin
-            if(exfwdA < exfwdB) 
+        else if(ex2f3 == BLTU) begin
+            if(ex2fwdA < ex2fwdB) 
                 istkn = 1;
             else
                 istkn = 0;
             end
-        else if (exf3 == BGEU) begin
-            if(exfwdA >= exfwdB)
+        else if (ex2f3 == BGEU) begin
+            if(ex2fwdA >= ex2fwdB)
                 istkn = 1;
             else 
                 istkn = 0;
@@ -719,11 +723,11 @@ end
         else
             istkn = 0;
         end
-    assign actualtaken = (exbranch && istkn) || exjal || exjalr;
-    assign mispred = (actualtaken != expred)||(exjalr && jalrtarget != {16'd0,extarget});
-    assign target = extrap ? mtvecout :
-                    exmret ? mepcout :
-                    exjalr ? jalrtarget : actualtaken ? expc + exdata : expc + 4;
+    assign actualtaken = (ex2branch && istkn) || ex2jal || ex2jalr;
+    assign mispred = (actualtaken != ex2pred)||(ex2jalr && jalrtarget != {16'd0,ex2target});
+    assign target = ex2trap ? mtvecout :
+                    ex2mret ? mepcout :
+                    ex2jalr ? jalrtarget : actualtaken ? ex2pc + ex2data : ex2pc + 4;
     always @(posedge clk) begin
         if(reset)
             wbenable <= 0;
@@ -736,16 +740,16 @@ end
     csr csrunit(
         .clk(clk),
         .reset(reset),
-        .en(excsr && !stall &&!flush),
-        .addr(exdata[11:0]),
-        .f3(exf3),
-        .rs1val(exfwdA),
-        .uimm(exopregA),
-        .retire(exvalid && !stall && !flush),
+        .en(ex2csr && !stall &&!flush),
+        .addr(ex2data[11:0]),
+        .f3(ex2f3),
+        .rs1val(ex2fwdA),
+        .uimm(ex2opregA),
+        .retire(ex2valid && !stall && !flush),
         .rdata(csrdata),
-        .trap(extrap && !stall && !flush),
-        .trappc(expc),
-        .cause(execall ? 32'd11 : 32'd3),
+        .trap(ex2trap && !stall && !flush),
+        .trappc(ex2pc),
+        .cause(ex2ecall ? 32'd11 : 32'd3),
         .mtvecout(mtvecout),
         .mepcout(mepcout)
     );
@@ -753,7 +757,7 @@ end
         if(reset || flush) begin
             ex2wen <= 0;
             ex2store <= 0;
-            exload <= 0;
+            ex2load <= 0;
             ex2lr <= 0;
             ex2sc <= 0;
             ex2amo <= 0;
@@ -768,7 +772,7 @@ end
             ex2ispoly <= 0;
             ex2pred <= 0;
         end
-        else if(stall)
+        else if(stall) begin end
         else begin
             ex2A <= aluA;
             ex2B <= aluimmb;
@@ -785,13 +789,13 @@ end
             ex2pred <= expred;
             ex2target <= extarget;
             ex2ctr <= exctr;
-            ex2csr <= ex2csr;
+            ex2csr <= excsr;
             ex2valid <= exvalid;
             ex2ecall <= execall;
             ex2ebreak <= exebreak;
             ex2mret <= exmret;
             ex2store <= exstore;
-            ex2laod <= exload;
+            ex2load <= exload;
             ex2lr <= exlr;
             ex2sc <= exsc;
             ex2amo <= examo;
@@ -802,6 +806,7 @@ end
             ex2pc <= expc;
             ex2opregA <= exopregA;
         end
+    end
 endmodule
 
 

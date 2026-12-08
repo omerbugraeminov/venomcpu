@@ -7,21 +7,21 @@
 
 # Venom32
 
-A 32-bit RISC-V core (**RV32IMAB_Zicsr_Zifencei**) written from scratch in Verilog, with a 7-stage pipeline, branch prediction and a small C SDK. It is a learning project, developed on a Sipeed Tang Nano 20K, but the core is plain Verilog and runs on any FPGA.
+A 32-bit RISC-V core (**RV32IMAB_Zicsr_Zifencei**) written from scratch in Verilog, with an 8-stage pipeline, branch prediction and a small C SDK. It is a learning project, developed on a Sipeed Tang Nano 20K, but the core is plain Verilog and runs on any FPGA.
 
 ![Venom32 core](docs/core.svg)
 
 | | |
 |---|---|
 | **ISA** | RV32I + M, A, B (Zba/Zbb/Zbs), Zicsr, Zifencei, machine-mode traps |
-| **Pipeline** | 7 stages: IF → IF2 → ID → EX → MEM → LA → WB, full forwarding |
+| **Pipeline** | 8 stages: IF → IF2 → ID → EX1 → EX2 → MEM → LA → WB, full forwarding |
 | **Branch prediction** | 64-entry BTB with 2-bit counters (branches, JAL, JALR) + 16-entry return-address stack |
 | **Execution** | 1-cycle ALU for common ops, 2-cycle B ops, 2-cycle DSP multiplier, ~32-cycle divider |
 | **Memory** | 64 KB unified dual-port block RAM (code + data), clocked reads |
 | **I/O** | Memory-mapped UART (115200 baud), UART bootloader, x1 on the LEDs |
-| **Fmax** | ~76 MHz (Gowin, GW2AR-18); the board runs at 69 MHz |
-| **Size** | ~5,400 logic cells (26%), ~1,600 registers, 33 of 46 BSRAM, 2 DSP |
-| **CoreMark** | **2.00 CoreMark/MHz**, ~152 CoreMark at 76 MHz |
+| **Fmax** | ~82 MHz (Gowin, GW2AR-18); the board runs at 69 MHz |
+| **Size** | ~5,400 logic cells (27%), ~1,860 registers, 33 of 46 BSRAM, 2 DSP |
+| **CoreMark** | **1.58 CoreMark/MHz**, ~129 CoreMark at 82 MHz (the 7-stage version: 2.00, ~152 at 76 MHz) |
 | **Tests** | riscv-tests: 89 / 90 (only `ma_data`, misaligned access, is unsupported) |
 
 > **Branches:** `main` is the original 8-bit single-cycle **Venom**, `extended` the 8-bit 5-stage **Venom Extended**, and `venom32` (this branch) the RISC-V core.
@@ -108,19 +108,20 @@ Bare programs that run straight from RAM without the bootloader are described in
 | **IF** | PC, branch prediction (BTB), RAM port B address |
 | **IF2** | instruction arrives from the clocked RAM |
 | **ID** | decode, register read, return-address stack, load-use stall (computed one cycle early) |
-| **EX** | one-hot forwarding, ALU, branch/JALR check, CSRs, traps |
+| **EX1** | one-hot forwarding, ALU operand select |
+| **EX2** | ALU, branch/JALR check, CSRs, traps |
 | **MEM** | load/store address to RAM port A, AMOs (4 cycles), LR/SC, UART |
 | **LA** | load alignment and sign extension |
 | **WB** | register write |
 
-A misprediction found in EX costs 4 cycles (a return caught by the return-address stack in ID costs 2). A load's value can be used two instructions later; closer uses stall. Most decisions on the critical paths (forwarding, load-use stall, ALU result select, branch redirect) are computed one cycle early and registered.
+A misprediction found in EX2 costs 5 cycles (a return caught by the return-address stack in ID costs 2). An ALU result can be used by the second instruction after it (the next one waits a cycle); a load's value by the fourth. Execute was split into EX1 and EX2 to raise the clock (76 → 82 MHz); the lost IPC is being won back next. Most decisions on the critical paths (forwarding, load-use stall, ALU result select, branch redirect) are computed one cycle early and registered.
 
 Every block is explained in detail in **[docs/architecture.md](docs/architecture.md)**: instruction formats, control unit, ALU, branch prediction, forwarding, multiplier/divider, atomics, memory, CSRs, traps, verification and timing history.
 
 ## Verification and performance
 
 - **riscv-tests** (official, `p` environment, simulated with Icarus Verilog on the real sources): rv32ui 42/43, rv32um 8/8, rv32ua 10/10, rv32uzba 3/3, rv32uzbb 18/18, rv32uzbs 8/8. The one failure is `ma_data` (misaligned access, optional in RISC-V).
-- **CoreMark:** 2.00 CoreMark/MHz (clang `-O2`, `-march=rv32im_zba_zbb_zbs_zicsr`, measured with `mcycle` in simulation, CRCs match).
+- **CoreMark:** 1.58 CoreMark/MHz (clang `-O2`, `-march=rv32im_zba_zbb_zbs_zicsr`, measured with `mcycle` in simulation, CRCs match).
 
 ## Source files
 
