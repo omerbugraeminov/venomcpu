@@ -27,6 +27,7 @@
         <File path="src/mul8bit.v" type="file.verilog" enable="1"/>
         <File path="src/mux.v" type="file.verilog" enable="1"/>
         <File path="src/pc.v" type="file.verilog" enable="1"/>
+        <File path="src/ras.v" type="file.verilog" enable="1"/>
         <File path="src/registerfile.v" type="file.verilog" enable="1"/>
         <File path="src/sub32bit.v" type="file.verilog" enable="1"/>
         <File path="src/sub8bit.v" type="file.verilog" enable="1"/>
