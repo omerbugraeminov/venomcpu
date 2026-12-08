@@ -37,3 +37,7 @@ Pressing `R` in PuTTY runs the last program in memory again.
 ## Library (lib/venom.h)
 `putc`, `getc`, `kbhit`, `puts`, `printf` (%d %u %x %c %s), `memset`, `memcpy`.
 Note: RX has a single-byte buffer; bytes that arrive too fast (e.g. pasted text) may be lost.
+
+## License
+
+The software in `sw/` is licensed under the [GNU General Public License v3](LICENSE) (GPL-3.0). The hardware in `src/` is under CERN-OHL-S-2.0 (see the [main README](../README.md#license)).
