@@ -25,6 +25,8 @@ module datapath(
     reg [1:0] exctr;
     reg redir;
     reg [31:0] redirpc;
+    wire [31:0] rastop;//tahmin
+    wire rasredir;
     wire flushnow = (mispred || extrap || exmret) && !amostall && !redir;
     wire flush = redir;
     always @(posedge clk) begin
@@ -119,9 +121,9 @@ module datapath(
     assign udata = memA[7:0];
     assign rxclear = laload && larx && laenable;
     pcounter pcmodule(
-        .address(flush ? redirpc : predtarget),
+        .address(flush ? redirpc : rasredir ? rastop : predtarget),
         .pc(pc),
-        .jump(flush || predtaken),
+        .jump(flush || predtaken || rasredir),
         .reset(reset),
         .clk(clk),
         .stall(stall || (loadstall&&!flush))
@@ -198,6 +200,21 @@ module datapath(
         .lr(lr),
         .sc(sc),
         .amo(amo)
+    );
+    wire iscall;//çağrı varmı
+    wire isret;//ret mi
+    assign iscall = (jal || jalr) && (outreg == 5'd1 || outreg == 5'd5);
+    assign isret = jalr && (opregA == 5'd1 || opregA == 5'd5) && !(outreg == 5'd1 || outreg == 5'd5);
+    wire idmove;
+    assign idmove = !stall && !loadstall && !flush;
+    assign rasredir = isret && idmove && !(idpred && (idtarget == rastop[15:0])); //ras tekrar yönlendirme (directt);
+    ras ras(
+        .clk(clk),
+        .reset(reset),
+        .push(iscall && idmove),
+        .pop(isret && idmove),
+        .pred(rastop),
+        .pushaddr(idpc + 4)
     );
     wire [31:0] reddataA;
     wire [31:0] reddataB;
@@ -431,6 +448,10 @@ module datapath(
             idpred <= idpred;
             idctr <= idctr; 
         end
+        else if (rasredir) begin
+            killid <= 1;
+            idpred <= 0;
+        end
         else begin
             killid <= killif2;
             idpc <= if2pc;
@@ -454,6 +475,10 @@ module datapath(
             if2pred <= 0;
         end
         else if(stall || loadstall) begin end
+        else if(rasredir) begin
+            killif2 <= 1;
+            if2pred <= 0;
+        end
         else begin
             killif2 <= 0;
             if2pc <= pc;
@@ -580,8 +605,8 @@ module datapath(
             exmret <= mret;
             exf5 <= funct5;
             examo <= amo;
-            expred <= idpred;
-            extarget <= idtarget;
+            expred <= isret ? 1'b1 : idpred;
+            extarget <= isret ? rastop[15:0] : idtarget;
             exctr <= idctr;
             exispoly <= (aluop >= 6'd10 && aluop <= 6'd17 || aluop >= 6'd18);
         end
