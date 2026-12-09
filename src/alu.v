@@ -18,6 +18,19 @@ module alu(
     reg [31:0] sb;
     wire addcout;
     wire [31:0] addresult;
+    reg isasmallb;
+    reg isasmallbs;//işaretli
+    always @(posedge clk) begin
+        if($signed(a)<$signed(b))
+            isasmallbs <= 1;
+        else
+            isasmallbs <= 0;
+        if(a<b)
+            isasmallb <= 1;
+        else 
+            isasmallb <= 0;
+    end
+        
     adder32bit adder(
     .a(a),
     .b(b),
@@ -106,10 +119,10 @@ module alu(
     ALUANDN: slowres = sa & (~sb);
     ALUORN: slowres = sa|~sb;
     ALUXNOR: slowres = ~(sa^sb);
-    ALUMIN: slowres = ($signed(sa)<$signed(sb)) ? sa:sb;
-    ALUMINU: slowres = (sa<sb) ? sa:sb;
-    ALUMAX: slowres = ($signed(sa)>$signed(sb)) ? sa:sb;
-    ALUMAXU: slowres = (sa>sb) ? sa:sb;
+    ALUMIN: slowres = isasmallbs ? sa:sb;
+    ALUMINU: slowres = isasmallb ? sa:sb;
+    ALUMAX: slowres = isasmallbs ? sb:sa;
+    ALUMAXU: slowres = isasmallb ? sb:sa;
     ALUZEXTH: slowres = {16'd0, sa[15:0]};
     ALUROL: slowres = (sa << sb[4:0]) | (sa>>(32-sb[4:0]));
     ALUROR: slowres = (sa >> sb[4:0])|  (sa<<(32-sb[4:0]));
