@@ -10,6 +10,8 @@ module div32bit(
     input [5:0] aluop
     );
     `include "aluopcodes.vh"
+    reg [31:0] qout;
+    reg [31:0] rout;
     reg [31:0] ra;
     reg [31:0] rb;
     reg [31:0] rem;
@@ -60,6 +62,8 @@ module div32bit(
             q <= 32'hFFFFFFFF;
             r <= ra;
             done <= 1;
+            qout <= 32'hFFFFFFFF;
+            rout <= negr ? -ra : ra;
         end
         else if (count < 32) begin
             if (newrem >= rb) begin
@@ -76,8 +80,10 @@ module div32bit(
         else begin
             r <= rem;
             done <= 1;
+            qout <= negq ? -q : q;
+            rout <= negr ? -rem : rem;
         end
     end
-    assign quotient = negq ? -q:q;
-    assign remainder = negr ? -r:r;
+         assign quotient = qout;
+         assign remainder = rout;
 endmodule

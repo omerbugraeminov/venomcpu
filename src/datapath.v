@@ -727,7 +727,7 @@ end
     assign mispred = (actualtaken != ex2pred)||(ex2jalr && jalrtarget != {16'd0,ex2target});
     assign target = ex2trap ? mtvecout :
                     ex2mret ? mepcout :
-                    ex2jalr ? jalrtarget : actualtaken ? ex2pc + ex2data : ex2pc + 4;
+                    ex2jalr ? jalrtarget : ex2pred ? ex2pc + 4 : ex2pc + ex2data;
     always @(posedge clk) begin
         if(reset)
             wbenable <= 0;
