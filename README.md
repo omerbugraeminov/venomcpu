@@ -19,7 +19,7 @@ A 32-bit RISC-V core (**RV32IMAB_Zicsr_Zifencei**) written from scratch in Veril
 | **I/O** | Memory-mapped UART (115200 baud), UART bootloader, x1 on the LEDs |
 | **Fmax** | ~88 MHz (Gowin, GW2AR-18); the board runs at 69 MHz |
 | **Size** | ~5,300 logic cells (26%), ~1,860 registers, 33 of 46 BSRAM, 2 DSP |
-| **CoreMark** | **1.58 CoreMark/MHz**, ~140 CoreMark at 88 MHz (the 7-stage version: 2.00, ~152 at 76 MHz) |
+| **CoreMark** | **1.76 CoreMark/MHz** with `-mtune=sifive-7-series` (~156 at 88 MHz); 1.58 with plain `-O2` (~140) |
 | **Tests** | riscv-tests: 89 / 90 (only `ma_data`, misaligned access, is unsupported) |
 
 > **Branches:** `main` is the original 8-bit single-cycle **Venom**, `extended` the 8-bit 5-stage **Venom Extended**, and `venom32` (this branch) the RISC-V core.
@@ -119,7 +119,7 @@ Every block is explained in detail in **[docs/architecture.md](docs/architecture
 ## Verification and performance
 
 - **riscv-tests** (official, `p` environment, simulated with Icarus Verilog on the real sources): rv32ui 42/43, rv32um 8/8, rv32ua 10/10, rv32uzba 3/3, rv32uzbb 18/18, rv32uzbs 8/8. The one failure is `ma_data` (misaligned access, optional in RISC-V).
-- **CoreMark:** 1.58 CoreMark/MHz (clang `-O2`, `-march=rv32im_zba_zbb_zbs_zicsr`, measured with `mcycle` in simulation, CRCs match).
+- **CoreMark:** 1.76 CoreMark/MHz with `-O2 -mtune=sifive-7-series` (the compiler schedules around the use stalls), 1.58 with plain `-O2` (clang, `-march=rv32im_zba_zbb_zbs_zicsr`, measured with `mcycle` in simulation, CRCs match).
 
 ## Source files
 
