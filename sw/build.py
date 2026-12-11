@@ -57,7 +57,7 @@ def main():
     name = os.path.splitext(os.path.basename(src))[0]
     lib = os.path.join(HERE, "lib")
     elf, bin_ = os.path.join(B, name + ".elf"), os.path.join(B, name + ".bin")
-    run([clang, *FLAGS, "-O2", "-ffreestanding", "-fno-builtin", "-I", lib,
+    run([clang, *FLAGS, "-O2", "-mtune=sifive-7-series", "-ffreestanding", "-fno-builtin", "-I", lib,
          "-T", os.path.join(lib, "link.ld"),
          os.path.join(lib, "crt0.S"), os.path.join(lib, "venom.c"), src, "-o", elf])
     run([objcopy, "-O", "binary", elf, bin_])

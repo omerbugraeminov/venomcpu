@@ -17,9 +17,9 @@ A 32-bit RISC-V core (**RV32IMAB_Zicsr_Zifencei**) written from scratch in Veril
 | **Execution** | 1-cycle ALU for common ops, 2-cycle B ops, 2-cycle DSP multiplier, ~32-cycle divider |
 | **Memory** | 64 KB unified dual-port block RAM (code + data), clocked reads |
 | **I/O** | Memory-mapped UART (115200 baud), UART bootloader, x1 on the LEDs |
-| **Fmax** | ~92 MHz (Gowin, GW2AR-18); the board runs at 69 MHz |
-| **Size** | ~5,300 logic cells (26%), ~1,860 registers, 33 of 46 BSRAM, 2 DSP |
-| **CoreMark** | **1.76 CoreMark/MHz** with `-mtune=sifive-7-series` (~162 at 92 MHz); 1.58 with plain `-O2` (~145) |
+| **Fmax** | ~88–97 MHz (Gowin, GW2AR-18; varies with placement); the board runs at 93 MHz |
+| **Size** | ~5,300 logic cells (26%), ~1,890 registers, 33 of 46 BSRAM, 2 DSP |
+| **CoreMark** | **1.76 CoreMark/MHz** with `-mtune=sifive-7-series` (~164 at 93 MHz); 1.58 with plain `-O2` (~147) |
 | **Tests** | riscv-tests: 89 / 90 (only `ma_data`, misaligned access, is unsupported) |
 
 > **Branches:** `main` is the original 8-bit single-cycle **Venom**, `extended` the 8-bit 5-stage **Venom Extended**, and `venom32` (this branch) the RISC-V core.
@@ -61,7 +61,7 @@ Requires [Gowin EDA](https://www.gowinsemi.com/en/support/download_eda/) (Educat
 3. **Run All**, then load `impl/pnr/venom.fs` with Gowin Programmer or `openFPGALoader -b tangnano20k impl/pnr/venom.fs`.
 4. Open the board's USB serial port at 115200 baud: the bootloader prints a banner and waits for a program.
 
-The RAM starts with the UART bootloader (`src/program0.hex` … `program3.hex`, one file per byte lane). The PLL makes 69 MHz from the 27 MHz board clock; if you change it, update `CLKSPERBIT` in `src/uart.v` (clock / 115200). Pins: clock 4, reset button 88, LEDs 15–20 (active-low, show x1[5:0]), UART TX 69, RX 70. If the CPU never starts, your reset button may be inverted: use `.reset(~btn)` in `src/top.v`.
+The RAM starts with the UART bootloader (`src/program0.hex` … `program3.hex`, one file per byte lane). The PLL makes 93 MHz from the 27 MHz board clock (`IDIV_SEL` 8, `FBDIV_SEL` 30); if you change it, update `CLKSPERBIT` in `src/uart.v` (clock / 115200, now 807). Place & route options: Place Option 2, Route Option 1 (both timing-driven). Pins: clock 4, reset button 88, LEDs 15–20 (active-low, show x1[5:0]), UART TX 69, RX 70. If the CPU never starts, your reset button may be inverted: use `.reset(~btn)` in `src/top.v`.
 
 ### Other boards
 
@@ -112,7 +112,7 @@ Bare programs that run straight from RAM without the bootloader are described in
 | **LA** | load alignment and sign extension |
 | **WB** | register write |
 
-A misprediction found in EX2 costs 5 cycles (a return caught by the return-address stack in ID costs 2). An ALU result can be used by the second instruction after it (the next one waits a cycle); a load's value by the fourth. Execute was split into EX1 and EX2 to raise the clock (76 → 92 MHz); the lost IPC is being won back next. Most decisions on the critical paths (forwarding, load-use stall, ALU result select, branch redirect) are computed one cycle early and registered.
+A misprediction found in EX2 costs 5 cycles (a return caught by the return-address stack in ID costs 2). An ALU result can be used by the second instruction after it (the next one waits a cycle); a load's value by the fourth. Execute was split into EX1 and EX2 to raise the clock (76 → ~88–97 MHz, depending on placement; the board runs at 93 MHz). Most decisions on the critical paths (forwarding, load-use stall, ALU result select, branch redirect) are computed one cycle early and registered.
 
 Every block is explained in detail in **[docs/architecture.md](docs/architecture.md)**: instruction formats, control unit, ALU, branch prediction, forwarding, multiplier/divider, atomics, memory, CSRs, traps, verification and timing history.
 

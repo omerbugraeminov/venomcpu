@@ -13,7 +13,7 @@ if [ "$1" = "boot" ]; then
     echo "bootloader: $(stat -c%s build/boot.bin) bayt -> build/boot_hex/program0..3.hex"
 else
     name=$(basename "$1" .c)
-    $CC -O2 -ffreestanding -fno-builtin -nostdlib -static -Ilib -T lib/link.ld \
+    $CC -O2 -mtune=sifive-7-series -ffreestanding -fno-builtin -nostdlib -static -Ilib -T lib/link.ld \
         lib/crt0.S lib/venom.c "$1" -o build/$name.elf
     llvm-objcopy -O binary build/$name.elf build/$name.bin
     echo "$name: $(stat -c%s build/$name.bin) bayt -> build/$name.bin"

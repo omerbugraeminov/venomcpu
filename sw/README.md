@@ -24,7 +24,7 @@ python sw/build.py sw/examples/echo.c     # -> sw/build/echo.bin
 python sw/build.py boot                   # -> sw/build/boot_hex/program0..3.hex (copied to src/)
 ```
 On Linux, `./build.sh` does the same.
-Compiler: clang (RISC-V target), `-march=rv32ima_zicsr_zifencei_zba_zbb_zbs`.
+Compiler: clang (RISC-V target), `-march=rv32ima_zicsr_zifencei_zba_zbb_zbs -O2 -mtune=sifive-7-series`. The `-mtune` option makes the compiler schedule instructions around Venom's pipeline stalls (CoreMark: 1.58 → 1.76 CoreMark/MHz).
 
 ## Uploading (Windows)
 ```

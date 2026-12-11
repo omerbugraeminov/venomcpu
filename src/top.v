@@ -14,7 +14,7 @@ module top(
     wire rxclear;
     wire cpuclk;
 
-    // 27 MHz -> 70.2 MHz
+    // 27 MHz -> 91.8MHz
     Gowin_rPLL pll(
         .clkout(cpuclk),
         .clkin(clk)
