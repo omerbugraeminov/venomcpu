@@ -1,24 +1,25 @@
-"""Venom32 yukleyici: bir .bin programini UART'tan Venom32'ye gonderir, sonra terminal olur.
+"""Venom32 command-line loader: sends a .bin program to Venom32 over UART, then acts as a terminal.
+(For a window with build + upload + terminal, use Venom Studio: sw/VenomStudio.bat)
 
-Kurulum (bir kez):   pip install pyserial
-Kullanim:            python venomload.py COM4 build/echo.bin
-Sadece terminal:     python venomload.py COM4
-Cikis:               Ctrl+C
+Setup (once):    pip install pyserial
+Usage:           python venomload.py COM4 build/echo.bin
+Terminal only:   python venomload.py COM4
+Quit:            Ctrl+C
 
-Not: PuTTY aciksa kapat, ayni COM portunu iki program ayni anda kullanamaz.
+Note: close PuTTY first; two programs cannot use the same COM port at once.
 """
 import sys, time, threading
 
 try:
     import serial
 except ImportError:
-    sys.exit("pyserial yok. Once su komutu calistir:  pip install pyserial")
+    sys.exit("pyserial is missing. Run this first:  pip install pyserial")
 
 BAUD = 115200
 
 
 def upload(port, data):
-    print(f"{len(data)} bayt gonderiliyor...")
+    print(f"Sending {len(data)} bytes...")
     port.reset_input_buffer()
     port.write(b"V" + len(data).to_bytes(4, "little"))
     for i in range(0, len(data), 256):
@@ -32,14 +33,14 @@ def upload(port, data):
             got = int.from_bytes(port.read(4), "little")
             want = sum(data) & 0xFFFFFFFF
             if got == want:
-                print("Yukleme tamam, program calisiyor.\n")
+                print("Upload done, program is running.\n")
                 return True
-            print(f"HATA: toplam tutmadi (gelen {got}, beklenen {want})")
+            print(f"ERROR: checksum mismatch (got {got}, expected {want})")
             return False
         if b == b"E":
-            print("HATA: program cok buyuk (en fazla 56 KB)")
+            print("ERROR: program too large (56 KB max)")
             return False
-    print("HATA: Venom cevap vermedi. Kartta reset dugmesine basip tekrar dene.")
+    print("ERROR: no answer from Venom. Press reset (S1) on the board and try again.")
     return False
 
 
@@ -76,7 +77,7 @@ def terminal(port):
     except KeyboardInterrupt:
         pass
     stop = True
-    print("\nCikis.")
+    print("\nBye.")
 
 
 def main():
@@ -88,7 +89,7 @@ def main():
         if not upload(port, data):
             return
     else:
-        print("Terminal modu (Ctrl+C ile cik).")
+        print("Terminal mode (Ctrl+C to quit).")
     terminal(port)
 
 

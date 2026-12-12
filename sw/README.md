@@ -26,6 +26,14 @@ python sw/build.py boot                   # -> sw/build/boot_hex/program0..3.hex
 On Linux, `./build.sh` does the same.
 Compiler: clang (RISC-V target), `-march=rv32ima_zicsr_zifencei_zba_zbb_zbs -O2 -mtune=sifive-7-series`. The `-mtune` option makes the compiler schedule instructions around Venom's pipeline stalls (CoreMark: 1.58 → 1.76 CoreMark/MHz).
 
+## Venom Studio (the easy way)
+Double-click `sw/VenomStudio.bat` (or run `python sw/tools/venomstudio.py`). One window does everything:
+- pick the COM port and a `.c` (or `.bin`) file,
+- **Build & Upload (F5)**: compiles with `build.py`, sends the program to the bootloader and runs it,
+- the built-in terminal shows what Venom prints and sends what you type (no PuTTY needed).
+
+If a program is already running, Venom Studio asks you to press **S1** (reset) on the board and uploads as soon as the bootloader prompt appears. Needs `pyserial` (it offers to install it) and LLVM for compiling.
+
 ## Uploading (Windows)
 ```
 pip install pyserial

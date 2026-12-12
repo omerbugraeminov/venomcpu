@@ -1,4 +1,4 @@
-# .bin dosyasini Venom32'nin 4 bayt seridine (program0..3.hex) boler, 64 KB'a tamamlar
+# Splits a .bin into Venom32's 4 byte lanes (program0..3.hex), padded to 64 KB
 import sys
 d = open(sys.argv[1], 'rb').read()
 out = sys.argv[2] if len(sys.argv) > 2 else '.'

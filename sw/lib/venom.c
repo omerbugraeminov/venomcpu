@@ -34,7 +34,7 @@ static void putnum(unsigned int n, unsigned int base, int neg) {
     while (i) putc(buf[--i]);
 }
 
-// desteklenen: %d %u %x %c %s %%
+// supported: %d %u %x %c %s %%
 void printf(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);

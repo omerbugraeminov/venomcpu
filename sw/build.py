@@ -1,10 +1,10 @@
-"""Venom32 derleme betigi (Windows / Linux / Mac).
+"""Venom32 build script (Windows / Linux / Mac).
 
-Kullanim:
+Usage:
     python sw/build.py sw/examples/echo.c    -> sw/build/echo.bin
     python sw/build.py boot                  -> bootloader + sw/build/boot_hex/program0..3.hex
 
-Gerekli: LLVM (clang, ld.lld, llvm-objcopy).  Windows'ta kurulum:  winget install LLVM.LLVM
+Needs: LLVM (clang, ld.lld, llvm-objcopy).  Windows install:  winget install LLVM.LLVM
 """
 import os, shutil, subprocess, sys
 
@@ -22,13 +22,13 @@ def find(tool):
         q = os.path.join(d, tool + ".exe")
         if os.path.exists(q):
             return q
-    sys.exit(f"'{tool}' bulunamadi. LLVM kurulu mu?  (Windows: winget install LLVM.LLVM)")
+    sys.exit(f"'{tool}' not found. Is LLVM installed?  (Windows: winget install LLVM.LLVM)")
 
 
 def run(cmd):
     r = subprocess.run(cmd)
     if r.returncode:
-        sys.exit("Derleme hatasi.")
+        sys.exit("Build failed.")
 
 
 def mkhex(binpath, outdir):
@@ -51,7 +51,7 @@ def main():
              os.path.join(HERE, "boot", "boot.S"), "-o", elf])
         run([objcopy, "-O", "binary", elf, bin_])
         mkhex(bin_, os.path.join(B, "boot_hex"))
-        print(f"bootloader: {os.path.getsize(bin_)} bayt -> {os.path.join(B, 'boot_hex')}")
+        print(f"bootloader: {os.path.getsize(bin_)} bytes -> {os.path.join(B, 'boot_hex')}")
         return
     src = sys.argv[1]
     name = os.path.splitext(os.path.basename(src))[0]
@@ -61,8 +61,8 @@ def main():
          "-T", os.path.join(lib, "link.ld"),
          os.path.join(lib, "crt0.S"), os.path.join(lib, "venom.c"), src, "-o", elf])
     run([objcopy, "-O", "binary", elf, bin_])
-    print(f"{name}: {os.path.getsize(bin_)} bayt -> {bin_}")
-    print(f"Yuklemek icin:  python sw/tools/venomload.py COM4 {os.path.relpath(bin_)}")
+    print(f"{name}: {os.path.getsize(bin_)} bytes -> {bin_}")
+    print(f"To upload:  python sw/tools/venomload.py COM4 {os.path.relpath(bin_)}  (or use Venom Studio)")
 
 
 if __name__ == "__main__":

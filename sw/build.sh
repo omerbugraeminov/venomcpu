@@ -1,6 +1,6 @@
 #!/bin/bash
-# Kullanim: ./build.sh examples/echo.c     -> build/echo.bin (bootloader ile yuklenir)
-#           ./build.sh boot                -> build/boot + src/ icin program0..3.hex
+# Usage: ./build.sh examples/echo.c     -> build/echo.bin (uploaded through the bootloader)
+#        ./build.sh boot                -> build/boot + program0..3.hex for src/
 set -e
 cd "$(dirname "$0")"
 CC="clang --target=riscv32 -march=rv32ima_zicsr_zifencei_zba_zbb_zbs -mabi=ilp32 -mno-relax"
@@ -10,11 +10,11 @@ if [ "$1" = "boot" ]; then
     llvm-objcopy -O binary build/boot.elf build/boot.bin
     mkdir -p build/boot_hex
     python3 tools/mkhex.py build/boot.bin build/boot_hex
-    echo "bootloader: $(stat -c%s build/boot.bin) bayt -> build/boot_hex/program0..3.hex"
+    echo "bootloader: $(stat -c%s build/boot.bin) bytes -> build/boot_hex/program0..3.hex"
 else
     name=$(basename "$1" .c)
     $CC -O2 -mtune=sifive-7-series -ffreestanding -fno-builtin -nostdlib -static -Ilib -T lib/link.ld \
         lib/crt0.S lib/venom.c "$1" -o build/$name.elf
     llvm-objcopy -O binary build/$name.elf build/$name.bin
-    echo "$name: $(stat -c%s build/$name.bin) bayt -> build/$name.bin"
+    echo "$name: $(stat -c%s build/$name.bin) bytes -> build/$name.bin"
 fi
