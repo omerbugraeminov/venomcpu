@@ -59,7 +59,7 @@ Requires [Gowin EDA](https://www.gowinsemi.com/en/support/download_eda/) (Educat
 1. Open `venom.gprj`. The device (`GW2AR-LV18QN88C8/I7`) and pins (`src/venom.cst`) are already set.
 2. Set **Project → Configuration → Synthesize → Top Module/Entity** to `top` (this setting is not stored in the repository).
 3. **Run All**, then load `impl/pnr/venom.fs` with Gowin Programmer or `openFPGALoader -b tangnano20k impl/pnr/venom.fs`.
-4. Open the board's USB serial port at 115200 baud: the bootloader prints a banner and waits for a program.
+4. Open the board's USB serial port at 115200 baud (or start Venom Studio, below) and press S1: the bootloader prints a banner and waits for a program.
 
 The RAM starts with the UART bootloader (`src/program0.hex` … `program3.hex`, one file per byte lane). The PLL makes 93 MHz from the 27 MHz board clock (`IDIV_SEL` 8, `FBDIV_SEL` 30); if you change it, update `CLKSPERBIT` in `src/uart.v` (clock / 115200, now 807). Place & route options: Place Option 2, Route Option 1 (both timing-driven). Pins: clock 4, reset button 88, LEDs 15–20 (active-low, show x1[5:0]), UART TX 69, RX 70. If the CPU never starts, your reset button may be inverted: use `.reset(~btn)` in `src/top.v`.
 
@@ -81,14 +81,18 @@ Connect `uarttx` / `uartrx` from `src/uart.v` to your serial pins (or tie `ubusy
 
 ## Running C programs
 
-[`sw/`](sw/README.md) has the bootloader source, a small library (`putc`, `getc`, `printf`, …), a linker script and build/upload tools:
+[`sw/`](sw/README.md) has the bootloader source, a small library (`putc`, `getc`, `printf`, …), a linker script, examples and build/upload tools. Needs clang (LLVM) and Python with pyserial.
+
+The easiest way is **Venom Studio** (`sw/VenomStudio.bat`, or `python sw/tools/venomstudio.py`): pick the COM port and a `.c` file, press **Build & Upload (F5)**, and talk to the program in its built-in terminal. Try `sw/examples/shell.c`, a small command line with `calc`, `bench` (cycles and IPC of small loops), `mandel`, memory `dump` / `peek` / `poke` and more, or `sw/examples/fractal.c`, a Mandelbrot explorer: Venom computes the picture and Venom Studio shows it in a graphics window (click to zoom). Any program can draw that way with `sw/lib/gfx.h`.
+
+From the command line:
 
 ```
-python sw/build.py sw/examples/echo.c               # needs clang (LLVM)
-python sw/tools/venomload.py COM4 sw/build/echo.bin # needs pyserial
+python sw/build.py sw/examples/shell.c               # -> sw/build/shell.bin
+python sw/tools/venomload.py COM4 sw/build/shell.bin # upload, then terminal
 ```
 
-The bootloader loads the program at `0x1000`, checks it and jumps to it; the tool then stays open as a terminal.
+The bootloader loads the program at `0x1000`, checks it and jumps to it. When `main` returns, Venom goes back to the bootloader.
 
 | Address | Write | Read |
 |---|---|---|

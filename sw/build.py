@@ -57,9 +57,11 @@ def main():
     name = os.path.splitext(os.path.basename(src))[0]
     lib = os.path.join(HERE, "lib")
     elf, bin_ = os.path.join(B, name + ".elf"), os.path.join(B, name + ".bin")
+    libc = sorted(os.path.join(lib, f) for f in os.listdir(lib) if f.endswith(".c"))   # venom.c, gfx.c, ...
     run([clang, *FLAGS, "-O2", "-mtune=sifive-7-series", "-ffreestanding", "-fno-builtin", "-I", lib,
+         "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",   # drop library code you don't use
          "-T", os.path.join(lib, "link.ld"),
-         os.path.join(lib, "crt0.S"), os.path.join(lib, "venom.c"), src, "-o", elf])
+         os.path.join(lib, "crt0.S"), *libc, src, "-o", elf])
     run([objcopy, "-O", "binary", elf, bin_])
     print(f"{name}: {os.path.getsize(bin_)} bytes -> {bin_}")
     print(f"To upload:  python sw/tools/venomload.py COM4 {os.path.relpath(bin_)}  (or use Venom Studio)")

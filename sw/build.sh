@@ -14,7 +14,8 @@ if [ "$1" = "boot" ]; then
 else
     name=$(basename "$1" .c)
     $CC -O2 -mtune=sifive-7-series -ffreestanding -fno-builtin -nostdlib -static -Ilib -T lib/link.ld \
-        lib/crt0.S lib/venom.c "$1" -o build/$name.elf
+        -ffunction-sections -fdata-sections -Wl,--gc-sections \
+        lib/crt0.S lib/*.c "$1" -o build/$name.elf
     llvm-objcopy -O binary build/$name.elf build/$name.bin
     echo "$name: $(stat -c%s build/$name.bin) bytes -> build/$name.bin"
 fi

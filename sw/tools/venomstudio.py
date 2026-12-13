@@ -113,6 +113,119 @@ class Link:
             self.paused.clear()
 
 
+def default_palette():
+    """0 = black, 1..15 = basic colors, 16..255 = a smooth rainbow."""
+    basic = ["#000000", "#0000aa", "#00aa00", "#00aaaa", "#aa0000", "#aa00aa", "#aa5500", "#aaaaaa",
+             "#555555", "#5555ff", "#55ff55", "#55ffff", "#ff5555", "#ff55ff", "#ffff55", "#ffffff"]
+    pal = list(basic)
+    for i in range(240):
+        h = i / 240 * 6
+        k = int(h)
+        f = h - k
+        r, g, b = [(1, f, 0), (1 - f, 1, 0), (0, 1, f), (0, 1 - f, 1), (f, 0, 1), (1, 0, 1 - f)][k % 6]
+        pal.append("#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255)))
+    return pal
+
+
+class GfxWindow(tk.Toplevel):
+    """Picture window that a program on Venom draws into (see sw/lib/gfx.h)."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.configure(bg=BG)
+        self.w = self.h = self.scale = 0
+        self.pal = default_palette()
+        self.events = []             # waiting mouse / key events
+        self.waiting = False         # the program is blocked in gfx_wait()
+        self.canvas = tk.Canvas(self, bg="black", highlightthickness=0, cursor="crosshair")
+        self.canvas.pack(padx=8, pady=(8, 4))
+        self.img = None
+        bar = ttk.Frame(self, padding=(8, 0, 8, 8))
+        bar.pack(fill="x")
+        self.status = ttk.Label(bar, text="", style="Dim.TLabel")
+        self.status.pack(side="left", fill="x", expand=True)
+        ttk.Button(bar, text="Save PNG", command=self.save).pack(side="right")
+        for n in (1, 2, 3):
+            self.canvas.bind(f"<Button-{n}>", lambda e, n=n: self.click(e, n))
+        self.bind("<Key>", self.key)
+        self.protocol("WM_DELETE_WINDOW", self.close)
+
+    def setup(self, w, h, scale, title):
+        scale = max(1, min(scale, 8))
+        self.title(title or "Venom32 graphics")
+        if (w, h, scale) != (self.w, self.h, self.scale) or self.img is None:
+            self.w, self.h, self.scale = w, h, scale
+            self.img = tk.PhotoImage(width=w * scale, height=h * scale)
+            self.img.put("#000000", to=(0, 0, w * scale, h * scale))
+            self.canvas.config(width=w * scale, height=h * scale)
+            self.canvas.delete("all")
+            self.canvas.create_image(0, 0, image=self.img, anchor="nw")
+            self.events.clear()
+        if self.state() == "withdrawn":
+            self.deiconify()
+            self.events.clear()
+        self.lift()
+
+    def span(self, x, y, runs):
+        s = self.scale
+        cols = []
+        for i in range(0, len(runs) - 1, 2):
+            cols.extend([self.pal[runs[i + 1]]] * (runs[i] * s))
+        if not cols or self.img is None:
+            return
+        n = len(cols) // s
+        self.img.put("{" + " ".join(cols) + "}", to=(x * s, y * s, (x + n) * s, (y + 1) * s))
+
+    def rect(self, x, y, w, h, c):
+        s = self.scale
+        if self.img is not None and w > 0 and h > 0:
+            self.img.put(self.pal[c], to=(x * s, y * s, (x + w) * s, (y + h) * s))
+
+    def palette(self, first, count, rgb):
+        for i in range(count):
+            if first + i < 256 and 3 * i + 2 < len(rgb):
+                self.pal[first + i] = "#%02x%02x%02x" % tuple(rgb[3 * i:3 * i + 3])
+
+    # ---- events: sent only when the program asks (Venom's receiver holds one byte)
+    def push(self, ev):
+        self.events.append(ev)
+        if self.waiting:
+            self.waiting = False
+            self.app.send_event(self.events.pop(0))
+
+    def request(self, wait):
+        if self.events:
+            self.app.send_event(self.events.pop(0))
+        elif wait:
+            self.waiting = True
+        else:
+            self.app.send_event(("N", 0, 0, 0))
+
+    def click(self, e, n):
+        if self.scale:
+            x = min(max(e.x // self.scale, 0), self.w - 1)
+            y = min(max(e.y // self.scale, 0), self.h - 1)
+            self.push(("M", n, x, y))
+
+    def key(self, e):
+        if e.char and len(e.char) == 1 and ord(e.char) < 256:
+            self.push(("K", ord(e.char), 0, 0))
+
+    def close(self):
+        self.withdraw()
+        self.push(("C", 0, 0, 0))
+
+    def save(self):
+        if self.img is None:
+            return
+        p = filedialog.asksaveasfilename(parent=self, defaultextension=".png",
+                                         filetypes=[("PNG image", "*.png")], title="Save picture")
+        if p:
+            self.img.write(p, format="png")
+            self.app.say(f"[picture saved: {p}]", "dim")
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -128,6 +241,9 @@ class App(tk.Tk):
         self.at_boot = False         # is the bootloader waiting for a command?
         self.pending = None          # job to do once S1 is pressed: ("upload", bytes) / ("run",)
         self.busy = False
+        self.esc = ""                # unfinished ANSI escape code
+        self.pkt = None              # graphics packet being received (bytearray) or None
+        self.gfx = None              # GfxWindow, opened by the first graphics packet
         self._build_ui()
         self._refresh_ports()
         self.after(30, self._poll)
@@ -296,6 +412,10 @@ class App(tk.Tk):
                 if BANNER in self.tail:
                     self.tail = b""
                     self.at_boot = True
+                    self.pkt = None
+                    if self.gfx is not None and self.gfx.winfo_exists():
+                        self.gfx.waiting = False
+                        self.gfx.events.clear()
                     if self.pending:
                         job, self.pending = self.pending, None
                         self.after(50, lambda j=job: self._do(j))
@@ -305,6 +425,28 @@ class App(tk.Tk):
 
     def _show(self, data):
         for ch in data.decode("latin-1"):
+            if self.pkt is not None:          # inside a graphics packet: ESC _ G cmd len len payload
+                self.pkt.append(ord(ch))
+                if len(self.pkt) >= 3 and len(self.pkt) == 3 + (self.pkt[1] | self.pkt[2] << 8):
+                    pkt, self.pkt = self.pkt, None
+                    self._gfx(chr(pkt[0]), bytes(pkt[3:]))
+                continue
+            if self.esc == "\x1b_" and ch == "G":
+                self.esc = ""
+                self.pkt = bytearray()
+                continue
+            if self.esc:                      # inside an ANSI escape code like ESC [ 2 J
+                self.esc += ch
+                if ch.isalpha():
+                    if self.esc in ("\x1b[2J", "\x1b[3J"):
+                        self.clear()          # clear screen; other codes are ignored
+                    self.esc = ""
+                elif len(self.esc) > 12:
+                    self.esc = ""
+                continue
+            if ch == "\x1b":
+                self.esc = ch
+                continue
             if ch == "\r":
                 continue
             if ch in "\b\x7f":
@@ -312,6 +454,37 @@ class App(tk.Tk):
                 continue
             self.term.insert("end", ch)
         self.term.see("end")
+
+    # ---------- graphics (sw/lib/gfx.h) ----------
+    def _gfx(self, cmd, p):
+        u16 = lambda i: p[i] | p[i + 1] << 8
+        try:
+            if cmd == "O":
+                if self.gfx is None or not self.gfx.winfo_exists():
+                    self.gfx = GfxWindow(self)
+                self.gfx.setup(u16(0), u16(2), p[4], p[5:].decode("latin-1"))
+                return
+            g = self.gfx
+            if g is None or not g.winfo_exists():
+                if cmd == "Q":                 # program asks for events but no window: say "closed"
+                    self.send_event(("C", 0, 0, 0))
+                return
+            if cmd == "R":
+                g.span(u16(0), u16(2), p[4:])
+            elif cmd == "F":
+                g.rect(u16(0), u16(2), u16(4), u16(6), p[8])
+            elif cmd == "P":
+                g.palette(p[0], p[1] or 256, p[2:])
+            elif cmd == "S":
+                g.status.config(text=p.decode("latin-1"))
+            elif cmd == "Q":
+                g.request(p[0] == 1)
+        except (IndexError, tk.TclError):
+            pass                               # a damaged packet: skip it
+
+    def send_event(self, ev):
+        t, b, x, y = ev
+        self.link.write(bytes([ord(t), b & 255, x & 255, (x >> 8) & 255, y & 255, (y >> 8) & 255]))
 
     # ---------- keyboard ----------
     def _on_key(self, e):
