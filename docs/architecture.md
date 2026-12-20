@@ -84,7 +84,7 @@ Venom32 uses the six standard RISC-V instruction formats. `rs1`, `rs2` and `rd` 
 |-------|--------------|-------|
 | Register-register | ADD, SUB, SLL, SLT, SLTU, XOR, SRL, SRA, OR, AND | R-type |
 | Register-immediate | ADDI, SLTI, SLTIU, XORI, ORI, ANDI, SLLI, SRLI, SRAI | I-type |
-| Multiply/divide (M) | MUL, MULH, MULHSU, MULHU, DIV, DIVU, REM, REMU | MUL 2 cycles (DSP), DIV ~32 cycles; division by 0 follows the RISC-V rules |
+| Multiply/divide (M) | MUL, MULH, MULHSU, MULHU, DIV, DIVU, REM, REMU | MUL 3 cycles (DSP), DIV 35 cycles; division by 0 follows the RISC-V rules |
 | Loads | LB, LH, LW, LBU, LHU | through the load-store unit |
 | Atomics (A) | LR.W, SC.W, AMOSWAP.W, AMOADD.W, AMOXOR.W, AMOAND.W, AMOOR.W, AMOMIN.W, AMOMAX.W, AMOMINU.W, AMOMAXU.W | see [Atomics](#atomics-a); `aq`/`rl` bits are ignored (single in-order core) |
 | Stores | SB, SH, SW | byte enables, only the selected bytes are written |
@@ -274,9 +274,9 @@ assign bext = {signb & b[31], b};
 // cycle 1: ra <= aext; rb <= bext;   cycle 2: prod <= ra * rb; done <= 1;
 ```
 
-The operands are registered first and multiplied in the next cycle, so the multiplier does not become the longest path. A multiply takes 2 cycles. MULH/MULHSU/MULHU return the upper 32 bits of the 64-bit product.
+The operands are registered first and multiplied in the next cycle, so the multiplier does not become the longest path. A multiply takes 3 cycles in Execute (start, multiply, result), measured in the 8-stage version. MULH/MULHSU/MULHU return the upper 32 bits of the 64-bit product.
 
-**Divider (`div32bit.v`).** Restoring long division, one quotient bit per cycle, about 32 cycles. The sign logic lives inside the module: it works on absolute values and negates the result when needed. Division by zero returns all ones for the quotient and the dividend for the remainder, and the signed overflow case (−2³¹ / −1) follows the RISC-V rules.
+**Divider (`div32bit.v`).** Restoring long division, one quotient bit per cycle: 32 cycles plus start and finish, 35 cycles in total (measured). The sign logic lives inside the module: it works on absolute values and negates the result when needed. Division by zero returns all ones for the quotient and the dividend for the remainder, and the signed overflow case (−2³¹ / −1) follows the RISC-V rules.
 
 When a MUL, DIV or slow ALU instruction reaches Execute (the same mechanism for all of them):
 

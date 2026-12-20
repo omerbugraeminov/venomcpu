@@ -14,7 +14,7 @@ A 32-bit RISC-V core (**RV32IMAB_Zicsr_Zifencei**) written from scratch in Veril
 | **ISA** | RV32I + M, A, B (Zba/Zbb/Zbs), Zicsr, Zifencei, machine-mode traps |
 | **Pipeline** | 8 stages: IF → IF2 → ID → EX1 → EX2 → MEM → LA → WB, full forwarding |
 | **Branch prediction** | 64-entry BTB with 2-bit counters (branches, JAL, JALR) + 16-entry return-address stack |
-| **Execution** | 1-cycle ALU for common ops, 2-cycle B ops, 2-cycle DSP multiplier, ~32-cycle divider |
+| **Execution** | 1-cycle ALU for common ops, 2-cycle B ops, 3-cycle DSP multiplier, 35-cycle divider (measured in simulation) |
 | **Memory** | 64 KB unified dual-port block RAM (code + data), clocked reads |
 | **I/O** | Memory-mapped UART (115200 baud), boot monitor (command line + program upload), x1 on the LEDs |
 | **Fmax** | 100.1 MHz (Gowin, GW2AR-18; varies with placement); the board runs at 99 MHz |
@@ -37,7 +37,7 @@ A 32-bit RISC-V core (**RV32IMAB_Zicsr_Zifencei**) written from scratch in Veril
 | Machine-mode traps | ECALL, EBREAK, MRET, misaligned load/store/AMO (`mcause` 4 / 6), `mtvec` / `mepc` / `mcause` | ✅ |
 | `mtval` | address that caused a trap | ⬜ planned |
 | Interrupts | `mstatus`, `mie` / `mip`, timer | ⬜ planned |
-| Misaligned access in hardware | Venom traps on misaligned loads/stores instead (RISC-V allows either) | ⬜ |
+| Misaligned access | handled by trapping (`mcause` 4 / 6), as RISC-V allows | ✅ |
 | **C** | Compressed instructions | ⬜ |
 | **F** / **D** | Floating point | ⬜ |
 
@@ -175,12 +175,12 @@ Legacy files from the 8-bit versions, not used by Venom32: `program.hex`, `instr
 
 ## Simulation
 
-From `src/` (so `$readmemh` and `` `include `` find their files), with Icarus Verilog and your own testbench around `datapath`:
+From `src/` (so `$readmemh` and `` `include `` find their files), with Icarus Verilog and your own testbench around `datapath` (here `my_tb.v`; the repository does not ship one for Venom32):
 
 ```
 cd src
 iverilog -g2005 -o sim datapath.v pc.v bpu.v ras.v instructions.v controlunit.v registerfile.v \
-    alu.v adder32bit.v sub32bit.v mul32bit.v div32bit.v csr.v lsu.v datamemory.v mux.v ../testbench.v
+    alu.v adder32bit.v sub32bit.v mul32bit.v div32bit.v csr.v lsu.v datamemory.v mux.v my_tb.v
 vvp sim
 ```
 
