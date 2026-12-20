@@ -5,7 +5,7 @@ Run:  double-click sw/VenomStudio.bat
 
 What it does:
   - builds a .c file (with sw/build.py), or uploads a ready .bin file
-  - sends the program to the bootloader over UART and runs it
+  - sends the program to the boot monitor over UART and runs it
   - has a built-in terminal: shows what Venom prints, sends what you type
     (no PuTTY needed)
 
@@ -28,8 +28,8 @@ except ImportError:
     serial = None
 
 BAUD = 115200
-MAX_PROGRAM = 0xE000  # largest program the bootloader accepts (56 KB)
-BANNER = b"bootloader hazir"
+MAX_PROGRAM = 0xE000  # largest program the monitor accepts (56 KB)
+BANNERS = (b"monitor ready", b"bootloader hazir")   # new monitor, old bootloader
 HERE = os.path.dirname(os.path.abspath(__file__))
 SW = os.path.dirname(HERE)
 BUILD_PY = os.path.join(SW, "build.py")
@@ -238,7 +238,7 @@ class App(tk.Tk):
         self.ui = queue.Queue()      # UI updates requested by background threads
         self.link = Link(self.inbox.put)
         self.tail = b""              # last received bytes (to spot the banner)
-        self.at_boot = False         # is the bootloader waiting for a command?
+        self.at_boot = False         # is the monitor waiting at its prompt?
         self.pending = None          # job to do once S1 is pressed: ("upload", bytes) / ("run",)
         self.busy = False
         self.esc = ""                # unfinished ANSI escape code
@@ -378,7 +378,7 @@ class App(tk.Tk):
         self.at_boot = False
         self._save_settings()
         self.say(f"[connected to {name}, {BAUD} baud]", "dim")
-        self.set_status("Connected. Press S1 on the board to see the bootloader prompt.")
+        self.set_status("Connected. Press S1 on the board to see the monitor prompt.")
         return True
 
     def _disconnect(self):
@@ -409,7 +409,7 @@ class App(tk.Tk):
                     continue
                 self._show(d)
                 self.tail = (self.tail + d)[-64:]
-                if BANNER in self.tail:
+                if any(b in self.tail for b in BANNERS):
                     self.tail = b""
                     self.at_boot = True
                     self.pkt = None
@@ -584,7 +584,7 @@ class App(tk.Tk):
             self._do(job)
         else:
             self.pending = job
-            self.say("Press S1 (reset) on the board so Venom returns to the bootloader…", "info")
+            self.say("Press S1 (reset) on the board so Venom returns to the monitor…", "info")
             self.set_status("Waiting for S1…")
 
     def _do(self, job):

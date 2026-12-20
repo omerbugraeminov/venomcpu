@@ -2,7 +2,7 @@
 
 Usage:
     python sw/build.py sw/examples/echo.c    -> sw/build/echo.bin
-    python sw/build.py boot                  -> bootloader + sw/build/boot_hex/program0..3.hex
+    python sw/build.py boot                  -> monitor (boot program) + sw/build/boot_hex/program0..3.hex
 
 Needs: LLVM (clang, ld.lld, llvm-objcopy).  Windows install:  winget install LLVM.LLVM
 """
@@ -47,11 +47,11 @@ def main():
     os.makedirs(B, exist_ok=True)
     if sys.argv[1] == "boot":
         elf, bin_ = os.path.join(B, "boot.elf"), os.path.join(B, "boot.bin")
-        run([clang, *FLAGS, "-T", os.path.join(HERE, "boot", "boot.ld"),
-             os.path.join(HERE, "boot", "boot.S"), "-o", elf])
+        run([clang, *FLAGS, "-Oz", "-ffreestanding", "-fno-builtin", "-T", os.path.join(HERE, "boot", "boot.ld"),
+             os.path.join(HERE, "boot", "start.S"), os.path.join(HERE, "boot", "monitor.c"), "-o", elf])
         run([objcopy, "-O", "binary", elf, bin_])
         mkhex(bin_, os.path.join(B, "boot_hex"))
-        print(f"bootloader: {os.path.getsize(bin_)} bytes -> {os.path.join(B, 'boot_hex')}")
+        print(f"monitor: {os.path.getsize(bin_)} bytes -> {os.path.join(B, 'boot_hex')}  (copy program0..3.hex to src/ and rebuild in Gowin)")
         return
     src = sys.argv[1]
     name = os.path.splitext(os.path.basename(src))[0]

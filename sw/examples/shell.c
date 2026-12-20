@@ -5,7 +5,7 @@
 
 #include "venom.h"
 
-#define CLK_HZ   93000000u          // board clock (PLL), used to turn cycles into time
+#define CLK_HZ   99000000u          // board clock (PLL), used to turn cycles into time
 #define LINE_MAX 64
 #define MAX_ARGS 6
 

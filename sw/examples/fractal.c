@@ -13,7 +13,7 @@
 #include "venom.h"
 #include "gfx.h"
 
-#define CLK_HZ 93000000u
+#define CLK_HZ 99000000u
 #define FRAC   28
 #define ONE    (1 << FRAC)
 

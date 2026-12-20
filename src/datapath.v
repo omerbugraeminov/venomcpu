@@ -10,6 +10,8 @@ module datapath(
     input rxready,
     output rxclear
 );  
+    reg ex2misalload;
+    reg ex2misalstore;
     reg [5:0] ex2op;
     reg [9:0] ex2fastsel;
     reg ex2ispoly;
@@ -134,7 +136,8 @@ module datapath(
     wire [31:0] muxresult;
     wire [31:0] mtvecout;
     wire [31:0] mepcout;
-    wire ex2trap = ex2ecall || ex2ebreak;
+    wire ex2misal = ex2misalstore || ex2misalload;
+    wire ex2trap = ex2ecall || ex2ebreak || ex2misal;
     reg resvalid;
     reg [31:0] resaddr;
     wire scok = memsc && resvalid && (resaddr == memalu);
@@ -347,6 +350,11 @@ module datapath(
                     ({32{fwdwbB}}&wbdata) |
                     ({32{fwdnoneB}}&exB);
     assign loadstall = preloadstall;
+    wire [1:0] exaddrlow;
+    wire exmisalres;
+    assign exaddrlow = exfwdA[1:0] + exdata[1:0];
+    assign exmisalres = ((exf3[1:0] == 2'b10) && (exaddrlow != 2'b00)) ||
+                        ((exf3[1:0] == 2'b01) && exaddrlow[0]);
     wire [4:0] nextrsA;
     wire [4:0] nextrsB;
     assign nextrsA = outinsmem[19:15];
@@ -666,11 +674,11 @@ end
             memdata <= ex2data;
             memA <= ex2fwdB;
             memout <= ex2out;
-            memwen   <= ex2wen   && !stall && !flush;
-            memstore <= ex2store && !stall && !flush;
-            memlr    <= ex2lr    && !stall && !flush;
-            memsc    <= ex2sc    && !stall && !flush;
-            memamo   <= ex2amo   && !stall && !flush;
+            memwen   <= ex2wen   && !stall && !flush && !ex2misal;
+            memstore <= ex2store && !stall && !flush && !ex2misal;
+            memlr    <= ex2lr    && !stall && !flush && !ex2misal;
+            memsc    <= ex2sc    && !stall && !flush && !ex2misal;
+            memamo   <= ex2amo   && !stall && !flush && !ex2misal;
             memwbsel <= ex2wbsel;
             mempc4 <= ex2pc + 4;
             memf3 <= ex2f3;
@@ -749,7 +757,7 @@ end
         .rdata(csrdata),
         .trap(ex2trap && !stall && !flush),
         .trappc(ex2pc),
-        .cause(ex2ecall ? 32'd11 : 32'd3),
+        .cause(ex2ecall ? 32'd11 : ex2misalload ? 32'd4 : ex2misalstore ? 32'd6 : 32'd3),
         .mtvecout(mtvecout),
         .mepcout(mepcout)
     );
@@ -771,6 +779,8 @@ end
             ex2ebreak <= 0;
             ex2ispoly <= 0;
             ex2pred <= 0;
+            ex2misalload <= 0;
+            ex2misalstore <= 0;
         end
         else if(stall) begin end
         else begin
@@ -805,6 +815,8 @@ end
             ex2data <= exdata;
             ex2pc <= expc;
             ex2opregA <= exopregA;
+            ex2misalload <= exmisalres && (exload || exlr) && !examo;
+            ex2misalstore <= exmisalres && (exstore || exsc || examo);
         end
     end
 endmodule

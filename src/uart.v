@@ -1,5 +1,5 @@
 module uarttx#(
-    parameter CLKSPERBIT = 807
+    parameter CLKSPERBIT = 859
     )(
     input clk,
     input reset,
@@ -9,7 +9,7 @@ module uarttx#(
     output reg busy
     );
     reg [9:0] cargo;
-    reg [9:0] clkcount;
+    reg [10:0] clkcount;
     reg [3:0] bitcount;
     always @(posedge clk) begin
         if(reset) begin
@@ -44,7 +44,7 @@ module uarttx#(
     end
 endmodule
             
-module uartrx#(parameter CLKSPERBIT = 807)(
+module uartrx#(parameter CLKSPERBIT = 859)(
     input rx,
     input reset,
     input clk,
@@ -55,7 +55,7 @@ module uartrx#(parameter CLKSPERBIT = 807)(
     reg rx1;
     reg rx2;
     reg [1:0]state;
-    reg [9:0]clkcount;
+    reg [10:0]clkcount;
     reg [2:0] bitcount;
     reg [7:0] shift;
     always @(posedge clk) begin

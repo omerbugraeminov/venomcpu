@@ -8,7 +8,7 @@
 #include "venom.h"
 #include "gfx.h"
 
-#define CLK_HZ 93000000u
+#define CLK_HZ 99000000u
 #define FB     16                      // fixed point: 16 fractional bits (Q16)
 #define ONE    (1 << FB)
 #define MAX_DEPTH 3                    // reflections followed per ray
