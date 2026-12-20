@@ -18,7 +18,7 @@ A 32-bit RISC-V core (**RV32IMAB_Zicsr_Zifencei**) written from scratch in Veril
 | **Memory** | 64 KB unified dual-port block RAM (code + data), clocked reads |
 | **I/O** | Memory-mapped UART (115200 baud), boot monitor (command line + program upload), x1 on the LEDs |
 | **Fmax** | 100.1 MHz (Gowin, GW2AR-18; varies with placement); the board runs at 99 MHz |
-| **Size** | ~5,300 logic cells (26%), ~1,890 registers, 33 of 46 BSRAM, 2 DSP |
+| **Size** | ~5,400 logic cells (27%), ~1,900 registers, 33 of 46 BSRAM, 2 DSP |
 | **CoreMark** | **1.76 CoreMark/MHz** with `-mtune=sifive-7-series` (~175 at 99 MHz); 1.58 with plain `-O2` (~157) |
 | **Tests** | riscv-tests: 89 / 90 (only `ma_data` fails: misaligned accesses trap instead of being done in hardware) |
 
@@ -34,9 +34,10 @@ A 32-bit RISC-V core (**RV32IMAB_Zicsr_Zifencei**) written from scratch in Veril
 | **B** (Zba + Zbb + Zbs) | Bit manipulation | ✅ |
 | **Zicsr** | CSR instructions, cycle / instret counters | ✅ |
 | **Zifencei** | FENCE.I (NOP, single unified memory) | ✅ |
-| Machine-mode traps | ECALL, EBREAK, MRET, misaligned load/store/AMO, `mtvec` / `mepc` / `mcause` | ✅ |
+| Machine-mode traps | ECALL, EBREAK, MRET, misaligned load/store/AMO (`mcause` 4 / 6), `mtvec` / `mepc` / `mcause` | ✅ |
+| `mtval` | address that caused a trap | ⬜ planned |
 | Interrupts | `mstatus`, `mie` / `mip`, timer | ⬜ planned |
-| Misaligned access | | ⬜ |
+| Misaligned access in hardware | Venom traps on misaligned loads/stores instead (RISC-V allows either) | ⬜ |
 | **C** | Compressed instructions | ⬜ |
 | **F** / **D** | Floating point | ⬜ |
 
