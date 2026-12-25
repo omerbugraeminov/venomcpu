@@ -764,7 +764,8 @@ end
         .mtvecout(mtvecout),
         .mepcout(mepcout),
         .mtvaladdr(memalu),
-        .memmisal(memmisal)
+        .memmisal(memmisal),
+        .mret(ex2mret && !stall && !flush)
     );
     always @(posedge clk) begin
         if(reset || flush) begin

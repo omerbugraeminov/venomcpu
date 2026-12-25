@@ -14,7 +14,8 @@ module csr(
     output [31:0] mtvecout,
     output [31:0] mepcout,
     input [31:0] mtvaladdr,
-    input memmisal
+    input memmisal,
+    input mret
     );
     
     reg [63:0] mcycle;
@@ -27,6 +28,8 @@ module csr(
     reg [31:0] mtvec;
     reg [31:0] mepc;
     reg [31:0] mcause;
+    reg mstatusmie;
+    reg mstatusmpie;
     
     localparam [11:0] MCYCLE = 12'hB00;
     localparam [11:0] MCYCLEH= 12'hB80;
@@ -41,6 +44,7 @@ module csr(
     localparam [11:0] MTVEC =  12'h305;
     localparam [11:0] MCAUSE = 12'h342;
     localparam [11:0] MTVAL  = 12'h343;
+    localparam [11:0] MSTATUS =12'h300;
 
     assign wr = en && ((f3[1:0] == 2'b01) || (uimm != 0));
     
@@ -53,6 +57,8 @@ module csr(
             mepc <= 0;
             mcause <= 0;
             mtval <= 0;
+            mstatusmie <= 0;
+            mstatusmpie <= 0;
         end
         else begin
             if(retire == 1) begin
@@ -65,9 +71,15 @@ module csr(
                 mepc <= trappc;
                 mcause <= cause;
                 mtval <= 0;
+                mstatusmie <= 0;
+                mstatusmpie <= mstatusmie;
             end
             else if(memmisal)
                 mtval <= mtvaladdr;
+            else if(mret) begin
+                mstatusmpie <= 1;
+                mstatusmie <= mstatusmpie;
+            end
             else if(wr) begin
                 case(addr)
                     MSCRATCH: mscratch <= newval;
@@ -75,6 +87,10 @@ module csr(
                     MEPC:     mepc     <= {newval[31:2], 2'b00};
                     MCAUSE:   mcause   <= newval;
                     MTVAL:    mtval    <= newval;
+                    MSTATUS: begin
+                                mstatusmie <= newval[3];
+                                mstatusmpie<= newval[7];
+                             end
                     default: ;
                 endcase
             end
@@ -92,6 +108,7 @@ module csr(
             MCAUSE:              rdata = mcause;
             MSCRATCH:            rdata = mscratch;
             MTVAL:               rdata = mtval;
+            MSTATUS:             rdata = {19'd0, 2'b11, 3'd0, mstatusmpie, 3'd0, mstatusmie, 3'd0};
             default:             rdata = 32'd0;
         endcase
     end
