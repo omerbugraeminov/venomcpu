@@ -759,7 +759,8 @@ end
         .trappc(ex2pc),
         .cause(ex2ecall ? 32'd11 : ex2misalload ? 32'd4 : ex2misalstore ? 32'd6 : 32'd3),
         .mtvecout(mtvecout),
-        .mepcout(mepcout)
+        .mepcout(mepcout),
+        .mtvaladdr(ex2misal ? aluresult : 32'd0)
     );
     always @(posedge clk) begin
         if(reset || flush) begin

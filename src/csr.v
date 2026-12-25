@@ -12,7 +12,8 @@ module csr(
     input [31:0] trappc,
     input [31:0] cause,
     output [31:0] mtvecout,
-    output [31:0] mepcout
+    output [31:0] mepcout,
+    input [31:0] mtvaladdr
     );
     
     reg [63:0] mcycle;
@@ -21,6 +22,7 @@ module csr(
     wire [31:0] src;
     wire [31:0] newval;
     wire wr;
+    reg [31:0] mtval;
     reg [31:0] mtvec;
     reg [31:0] mepc;
     reg [31:0] mcause;
@@ -37,6 +39,7 @@ module csr(
     localparam [11:0] MEPC =   12'h341;
     localparam [11:0] MTVEC =  12'h305;
     localparam [11:0] MCAUSE = 12'h342;
+    localparam [11:0] MTVAL  = 12'h343;
 
     assign wr = en && ((f3[1:0] == 2'b01) || (uimm != 0));
     
@@ -48,6 +51,7 @@ module csr(
             mtvec <= 0;
             mepc <= 0;
             mcause <= 0;
+            mtval <= 0;
         end
         else begin
             if(retire == 1) begin
@@ -59,6 +63,7 @@ module csr(
             if(trap) begin
                 mepc <= trappc;
                 mcause <= cause;
+                mtval <= mtvaladdr;
             end
             else if(wr) begin
                 case(addr)
@@ -66,6 +71,7 @@ module csr(
                     MTVEC:    mtvec    <= {newval[31:2], 2'b00};
                     MEPC:     mepc     <= {newval[31:2], 2'b00};
                     MCAUSE:   mcause   <= newval;
+                    MTVAL:    mtval    <= newval;
                     default: ;
                 endcase
             end
@@ -82,6 +88,7 @@ module csr(
             MEPC:                rdata = mepc;
             MCAUSE:              rdata = mcause;
             MSCRATCH:            rdata = mscratch;
+            MTVAL:               rdata = mtval;
             default:             rdata = 32'd0;
         endcase
     end
