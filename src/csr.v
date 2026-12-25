@@ -13,7 +13,8 @@ module csr(
     input [31:0] cause,
     output [31:0] mtvecout,
     output [31:0] mepcout,
-    input [31:0] mtvaladdr
+    input [31:0] mtvaladdr,
+    input memmisal
     );
     
     reg [63:0] mcycle;
@@ -63,8 +64,10 @@ module csr(
             if(trap) begin
                 mepc <= trappc;
                 mcause <= cause;
-                mtval <= mtvaladdr;
+                mtval <= 0;
             end
+            else if(memmisal)
+                mtval <= mtvaladdr;
             else if(wr) begin
                 case(addr)
                     MSCRATCH: mscratch <= newval;

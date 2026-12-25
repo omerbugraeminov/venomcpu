@@ -10,6 +10,7 @@ module datapath(
     input rxready,
     output rxclear
 );  
+    reg memmisal;
     reg ex2misalload;
     reg ex2misalstore;
     reg [5:0] ex2op;
@@ -669,6 +670,7 @@ end
             memf3 <= 0;
             memamo <= 0;
             memf5 <= 0;
+            memmisal <= 0;
         end else if (!amostall) begin
             memalu <= ({32{ex2csr}} & csrdata) | aluresult;
             memdata <= ex2data;
@@ -683,6 +685,7 @@ end
             mempc4 <= ex2pc + 4;
             memf3 <= ex2f3;
             memf5 <= ex2f5;
+            memmisal <= ex2misal && !stall && !flush;
         end
     end
     localparam BEQ = 3'b000;
@@ -760,7 +763,8 @@ end
         .cause(ex2ecall ? 32'd11 : ex2misalload ? 32'd4 : ex2misalstore ? 32'd6 : 32'd3),
         .mtvecout(mtvecout),
         .mepcout(mepcout),
-        .mtvaladdr(ex2misal ? aluresult : 32'd0)
+        .mtvaladdr(memalu),
+        .memmisal(memmisal)
     );
     always @(posedge clk) begin
         if(reset || flush) begin

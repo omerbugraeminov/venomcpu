@@ -27,7 +27,7 @@
       .fl{fill:#7b3fc4;font-size:11px}
       .st{fill:#1b1e28;font-size:13px;font-weight:700;text-anchor:middle;letter-spacing:1px}
       .sts{fill:#6a7083;font-size:11px;text-anchor:middle}
-      .pl{fill:#ffffff;font-size:10.5px;font-weight:600;text-anchor:middle}
+      .pl{fill:#ffffff;font-size:10.5px;font-weight:600;text-anchor:middle;dominant-baseline:central}
     </style>
   </defs>
 
@@ -53,9 +53,9 @@
   <rect x="1238" y="78" width="180" height="560" rx="10" class="band"/>
   <rect x="1446" y="78" width="154" height="560" rx="10" class="band"/>
   <text x="130" y="100" class="st">IF · IF2</text><text x="130" y="116" class="sts">fetch (2 stages)</text>
-  <text x="454" y="100" class="st">ID</text><text x="454" y="116" class="sts">decode · read registers</text>
-  <text x="723" y="100" class="st">EX1</text><text x="723" y="116" class="sts">forward</text><text x="870" y="100" class="st">EX2</text><text x="870" y="116" class="sts">execute · branch decision</text>
-  <text x="1099" y="100" class="st">MEM</text><text x="1099" y="116" class="sts">data memory</text>
+  <text x="454" y="100" class="st">ID</text><text x="454" y="116" class="sts">decode · read registers · return stack</text>
+  <text x="723" y="100" class="st">EX1</text><text x="723" y="116" class="sts">forward · align check</text><text x="870" y="100" class="st">EX2</text><text x="870" y="116" class="sts">execute · branch decision</text>
+  <text x="1099" y="100" class="st">MEM</text><text x="1099" y="116" class="sts">data memory · UART send</text>
   <text x="1328" y="100" class="st">LA</text><text x="1328" y="116" class="sts">load align</text>
   <text x="1523" y="100" class="st">WB</text><text x="1523" y="116" class="sts">write back</text>
 
@@ -115,10 +115,18 @@
   <line x1="540" y1="300" x2="540" y2="428" class="w" marker-end="url(#a)"/>
   <line x1="620" y1="458" x2="645" y2="458" class="w" marker-end="url(#a)"/>
 
+  <rect x="280" y="430" width="140" height="56" rx="8" class="ctl"/>
+  <text x="350" y="454" class="t">Return stack</text>
+  <text x="350" y="472" class="s">RAS · 16 entries</text>
+  <line x1="350" y1="410" x2="350" y2="428" class="cw" marker-end="url(#c)"/>
+  <path d="M280,458 L90,458 L90,282" class="cw" marker-end="url(#c)"/>
+  <text x="170" y="453" class="cl" text-anchor="middle">return → PC</text>
+
   <rect x="280" y="520" width="340" height="76" rx="8" class="ctl"/>
-  <text x="450" y="544" class="t">Hazard control</text>
-  <text x="450" y="563" class="s">stall: MUL/DIV/slow B/AMO busy · loadstall: use stall</text>
-  <text x="450" y="580" class="s">holds PC/IF2/ID, bubble into EX1 (ALU 1, load ≤ 3)</text>
+  <text x="450" y="540" class="t">Hazard control</text>
+  <text x="450" y="557" class="s">stall (MUL/DIV/slow B/AMO): holds PC to EX2</text>
+  <text x="450" y="572" class="s">loadstall (use stall): holds PC to ID, bubble into EX1</text>
+  <text x="450" y="587" class="s">wait: ALU 1 cycle, load ≤ 3 cycles</text>
 
   <!-- EX -->
   <rect x="680" y="160" width="86" height="150" rx="8" class="fwd"/>
@@ -132,26 +140,29 @@
   <line x1="661" y1="235" x2="678" y2="235" class="w" marker-end="url(#a)"/>
 
   <rect x="790" y="150" width="160" height="170" rx="8" class="box"/>
-  <text x="870" y="186" class="t">ALU</text>
-  <text x="870" y="204" class="s">alu</text>
-  <text x="870" y="226" class="l" text-anchor="middle">a = rs1 | PC · b = rs2 | imm</text>
-  <text x="870" y="244" class="l" text-anchor="middle">ADD SUB SLL SRL SRA</text>
-  <text x="870" y="258" class="l" text-anchor="middle">SLT SLTU XOR OR AND</text>
-  <text x="870" y="276" class="l" text-anchor="middle">B* (2 cyc) · MUL* · DIV*</text>
-  <text x="870" y="292" class="l" text-anchor="middle">(multi-cycle, stall)</text><text x="870" y="308" class="l" text-anchor="middle">CSR: mtvec · mepc · mcause</text>
+  <text x="870" y="172" class="t">ALU</text>
+  <text x="870" y="190" class="s">alu</text>
+  <text x="870" y="212" class="l" text-anchor="middle">a = rs1 | PC · b = rs2 | imm</text>
+  <text x="870" y="230" class="l" text-anchor="middle">ADD SUB SLL SRL SRA</text>
+  <text x="870" y="244" class="l" text-anchor="middle">SLT SLTU XOR OR AND</text>
+  <text x="870" y="262" class="l" text-anchor="middle">B* (2 cyc) · MUL* · DIV*</text>
+  <text x="870" y="278" class="l" text-anchor="middle">(multi-cycle, stall)</text>
+  <text x="870" y="294" class="l" text-anchor="middle">CSR: mtvec · mepc</text>
+  <text x="870" y="308" class="l" text-anchor="middle">mcause · mtval</text>
   <rect x="771" y="140" width="14" height="470" rx="3" class="preg"/>
   <text x="778" y="380" class="pl" transform="rotate(-90 778 380)">ex2 registers</text>
   <line x1="766" y1="235" x2="770" y2="235" class="w"/>
   <line x1="785" y1="235" x2="788" y2="235" class="w" marker-end="url(#a)"/>
   <line x1="950" y1="235" x2="965" y2="235" class="w" marker-end="url(#a)"/>
 
-  <rect x="790" y="350" width="160" height="110" rx="8" class="ctl"/>
+  <rect x="790" y="350" width="160" height="126" rx="8" class="ctl"/>
   <text x="870" y="374" class="t">Branch unit</text>
   <text x="870" y="392" class="s">compare rs1, rs2 by funct3</text>
   <text x="870" y="408" class="s">EQ NE LT GE LTU GEU</text>
-  <text x="870" y="426" class="s">target = PC + imm</text>
+  <text x="870" y="426" class="s">target = PC + imm | PC + 4</text>
   <text x="870" y="442" class="s">JALR: (rs1 + imm) &amp; ~1</text>
-  <line x1="870" y1="320" x2="870" y2="348" class="cw" marker-end="url(#c)"/>
+  <text x="870" y="458" class="s">trap: mtvec · MRET: mepc</text>
+  <line x1="785" y1="440" x2="788" y2="440" class="w" marker-end="url(#a)"/>
 
   <!-- MEM -->
   <rect x="1000" y="150" width="198" height="120" rx="8" class="mem"/>
@@ -189,9 +200,17 @@
   <rect x="1250" y="300" width="156" height="80" rx="8" class="box"/>
   <text x="1328" y="328" class="t">lafinal</text>
   <text x="1328" y="346" class="s">laload ? loaddata : ladata</text>
+  <text x="1328" y="364" class="s">UART address: UART data</text>
   <line x1="1328" y1="270" x2="1328" y2="298" class="w" marker-end="url(#a)"/>
   <line x1="1231" y1="340" x2="1248" y2="340" class="w" marker-end="url(#a)"/>
   <line x1="1406" y1="340" x2="1423" y2="340" class="w" marker-end="url(#a)"/>
+
+  <rect x="1250" y="410" width="156" height="90" rx="8" class="out"/>
+  <text x="1328" y="434" class="t">UART (MMIO)</text>
+  <text x="1328" y="454" class="l" text-anchor="middle">read 0xFFF0: status</text>
+  <text x="1328" y="469" class="l" text-anchor="middle">read 0xFFF4: RX byte</text>
+  <text x="1328" y="484" class="l" text-anchor="middle">write 0xFFF0: send (MEM)</text>
+  <line x1="1328" y1="410" x2="1328" y2="382" class="w" marker-end="url(#a)"/>
 
   <!-- WB -->
   <rect x="1458" y="290" width="130" height="100" rx="8" class="out"/>
@@ -201,7 +220,7 @@
   <line x1="1439" y1="340" x2="1456" y2="340" class="w" marker-end="url(#a)"/>
 
   <!-- WB → register file write -->
-  <path d="M1523,390 L1523,706 L590,706 L590,302" class="w" marker-end="url(#a)"/>
+  <path d="M1523,390 L1523,706 L628,706 L628,280 L622,280" class="w" marker-end="url(#a)"/>
   <text x="1000" y="700" class="l" text-anchor="middle">write-back to register file (+ ID forward)</text>
 
   <!-- forwarding paths into EX forward -->
@@ -214,11 +233,11 @@
 
   <!-- branch → PC and flush -->
   <path d="M950,395 L958,395 L958,68 L70,68 L70,198" class="cw" marker-end="url(#c)"/>
-  <text x="975" y="63" class="cl">mispredicted branch / JAL / JALR → PC ← target, flush 1 cycle later (5-cycle penalty)</text>
+  <text x="975" y="63" class="cl">misprediction (branch / JAL / JALR), trap, MRET → PC ← target, flush 1 cycle later (5-cycle penalty)</text>
 
   <!-- hazard → PC / ID -->
   <path d="M280,560 L50,560 L50,282" class="cw" marker-end="url(#c)"/>
   <text x="150" y="555" class="cl" text-anchor="middle">stall / loadstall</text>
 
-  <text x="30" y="746" class="l" style="font-size:11.5px">Tang Nano 20K (GW2AR-18, Gowin): board clock 99 MHz (Fmax 100.1) · ~5,400 logic cells (27%) · RAM in 33 of 46 block RAMs · RAM ports A and B are the same 64 KB memory</text>
+  <text x="30" y="746" class="l" style="font-size:11.5px">Tang Nano 20K (GW2AR-18, Gowin): board clock 99 MHz (PLL from 27 MHz, Fmax 100.1) · ~5,400 logic cells (27%) · 33 of 46 block RAMs (32 for the RAM) · RAM ports A and B are the same 64 KB memory</text>
 <metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTo5MTAzYWMwMi05MWFkLTRhZTgtYWYyMC0yOThiZDU3ODA0Y2EAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaDbK4Xe/KVJiHffyUBzgWmgAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDoxZGIzZDljZC00ZWRhLTQwNmItYTE4MC1lMWVmZGY3ZjFhMGVscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNof4aMGdv/kKmMWcOp5f2CmAAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggljRN8uW+OO4iAMaPx208+9lp3mNz21R7xCAlxTWcoYqkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaBNnFKabYlKTCJY1f2tvwxwAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIDXv84y9A/HndNoBv6ZXsWH8FmjSeYaiMw1KLblkQxeOZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GTSUZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjkxMDNhYzAyLTkxYWQtNGFlOC1hZjIwLTI5OGJkNTc4MDRjYS9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmZhMTA5YzRlLWM4NjgtNGY2Ni1hOTBmLTc0MTZkYWU5MzU2NXJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCCWNE3y5b447iIAxo/HbTz72WneY3PbVHvEICXFNZyhiqJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggstFty/Gy9oePjU1vmEhD5aBQtwS5YwBQsBoXovHw88uiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggx7ConvsVUc+xKtty44HRa0HBZIS71oRU32yvSeRGa8d0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQNKh09P/nUIFs3ZEHDIuhxIfZIOj6L61k0yilVNM/lbkGIDiwHl/rBqK9qEQb4tO74KtLQ5HfhfAq5SqE+IZYS8=</c2pa:manifest></metadata></svg>

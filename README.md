@@ -20,7 +20,7 @@ A 32-bit RISC-V core (**RV32IMAB_Zicsr_Zifencei**) written from scratch in Veril
 | **Fmax** | 100.1 MHz (Gowin, GW2AR-18; varies with placement); the board runs at 99 MHz |
 | **Size** | ~5,400 logic cells (27%), ~1,900 registers, 33 of 46 BSRAM, 2 DSP |
 | **CoreMark** | **1.76 CoreMark/MHz** with `-mtune=sifive-7-series` (~175 at 99 MHz); 1.58 with plain `-O2` (~157) |
-| **Tests** | riscv-tests: 89 / 90 (only `ma_data` fails: misaligned accesses trap instead of being done in hardware) |
+| **Tests** | riscv-tests: 89 / 90 in the six user-level suites (only `ma_data` fails: misaligned accesses trap instead of being done in hardware); machine-mode suite rv32mi: 9 / 16 |
 
 > **Branches:** `main` is the original 8-bit single-cycle **Venom**, `extended` the 8-bit 5-stage **Venom Extended**, and `venom32` (this branch) the RISC-V core.
 
@@ -34,8 +34,8 @@ A 32-bit RISC-V core (**RV32IMAB_Zicsr_Zifencei**) written from scratch in Veril
 | **B** (Zba + Zbb + Zbs) | Bit manipulation | ✅ |
 | **Zicsr** | CSR instructions, cycle / instret counters | ✅ |
 | **Zifencei** | FENCE.I (NOP, single unified memory) | ✅ |
-| Machine-mode traps | ECALL, EBREAK, MRET, misaligned load/store/AMO (`mcause` 4 / 6), `mtvec` / `mepc` / `mcause` | ✅ |
-| `mtval` | address that caused a trap | ⬜ planned |
+| Machine-mode traps | ECALL, EBREAK, MRET, misaligned load/store/AMO (`mcause` 4 / 6), `mtvec` / `mepc` / `mcause` / `mtval` | ✅ |
+| `mtval` | address of a misaligned access (0 for ECALL / EBREAK) | ✅ |
 | Interrupts | `mstatus`, `mie` / `mip`, timer | ⬜ planned |
 | Misaligned access | handled by trapping (`mcause` 4 / 6), as RISC-V allows | ✅ |
 | **C** | Compressed instructions | ⬜ |
@@ -132,20 +132,20 @@ Bare programs that run straight from RAM without the monitor are described in [d
 |---|---|
 | **IF** | PC, branch prediction (BTB), RAM port B address |
 | **IF2** | instruction arrives from the clocked RAM |
-| **ID** | decode, register read, return-address stack, load-use stall (computed one cycle early) |
+| **ID** | decode, register read, return-address stack, use stall (computed one cycle early) |
 | **EX1** | one-hot forwarding, ALU operand select |
 | **EX2** | ALU, branch/JALR check, CSRs, traps |
 | **MEM** | load/store address to RAM port A, AMOs (4 cycles), LR/SC, UART |
 | **LA** | load alignment and sign extension |
 | **WB** | register write |
 
-A misprediction found in EX2 costs 5 cycles (a return caught by the return-address stack in ID costs 2). An ALU result can be used by the second instruction after it (the next one waits a cycle); a load's value by the fourth. Execute was split into EX1 and EX2 to raise the clock (76 → ~88–100 MHz, depending on placement; the board runs at 99 MHz). Most decisions on the critical paths (forwarding, load-use stall, ALU result select, branch redirect) are computed one cycle early and registered.
+A misprediction found in EX2 costs 5 cycles (a return caught by the return-address stack in ID costs 2). An ALU result can be used by the second instruction after it (the next one waits a cycle); a load's value by the fourth. Execute was split into EX1 and EX2 to raise the clock (76 → ~88–100 MHz, depending on placement; the board runs at 99 MHz). Most decisions on the critical paths (forwarding, use stall, ALU result select, branch redirect) are computed one cycle early and registered.
 
 Every block is explained in detail in **[docs/architecture.md](docs/architecture.md)**: instruction formats, control unit, ALU, branch prediction, forwarding, multiplier/divider, atomics, memory, CSRs, traps, verification and timing history.
 
 ## Verification and performance
 
-- **riscv-tests** (official, `p` environment, simulated with Icarus Verilog on the real sources): rv32ui 42/43, rv32um 8/8, rv32ua 10/10, rv32uzba 3/3, rv32uzbb 18/18, rv32uzbs 8/8. The one failure is `ma_data`: Venom32 traps on misaligned accesses (mcause 4 / 6) instead of doing them in hardware, which RISC-V allows. rv32mi `lh-`, `lw-`, `sh-`, `sw-misaligned` and `ma_addr` pass.
+- **riscv-tests** (official, `p` environment, simulated with Icarus Verilog on the real sources): rv32ui 42/43, rv32um 8/8, rv32ua 10/10, rv32uzba 3/3, rv32uzbb 18/18, rv32uzbs 8/8. The one failure is `ma_data`: Venom32 traps on misaligned accesses (mcause 4 / 6) instead of doing them in hardware, which RISC-V allows. The machine-mode suite is counted separately: rv32mi 9/16 (98/106 with it). `lh-`, `lw-`, `sh-`, `sw-misaligned`, `ma_addr`, `csr`, `sbreak`, `scall` and `zicntr` pass; `illegal`, `instret_overflow`, `ma_fetch`, `mcsr`, `pmpaddr` and `shamt` need machine-mode features Venom32 does not have, and `breakpoint` does not build here.
 - **CoreMark:** 1.76 CoreMark/MHz with `-O2 -mtune=sifive-7-series` (the compiler schedules around the use stalls), 1.58 with plain `-O2` (clang, `-march=rv32im_zba_zbb_zbs_zicsr`, measured with `mcycle` in simulation, CRCs match).
 
 ## Source files

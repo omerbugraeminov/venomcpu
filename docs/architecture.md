@@ -22,10 +22,10 @@ python3 -c "w=[l.strip() for l in open('program.hex') if l.strip()]; [open('prog
 
 Things to keep in mind:
 
-- **Memory map:** RAM is 64 KB, addresses `0x0000`–`0xFFFF`. Put your code at the bottom and your data above it. Higher addresses wrap around. `0xFFF0` and `0xFFF4` are the UART (see above).
+- **Memory map:** RAM is 64 KB, addresses `0x0000`–`0xFFFF`. Put your code at the bottom and your data above it. Higher addresses wrap around. `0xFFF0` and `0xFFF4` are the UART (see the [address table in the README](../README.md#the-boot-monitor)).
 - **Ending a program:** there is no HALT instruction. End with a jump to itself, `jal x0, 0` (`0000006f`).
 - **Output:** whatever the program writes to x1 appears on the LEDs, and bytes stored to `0xFFF0` go out over the UART.
-- **Alignment:** loads and stores must be naturally aligned (halfwords on even addresses, words on multiples of 4).
+- **Alignment:** loads and stores must be naturally aligned (halfwords on even addresses, words on multiples of 4). A misaligned access traps, see [Traps](#traps).
 
 ### Assembling with the GNU toolchain
 
@@ -39,7 +39,7 @@ Then split it into the four lane files as shown above. `$readmemh` leaves the re
 
 ### Example: LED counter
 
-This was the shipped program before the bootloader (its hex files are kept in the project notes). x1 counts up forever. Each value is written to RAM and read back with a byte load, which checks that code and data really share the same memory, then a countdown loop keeps it on the LEDs for about half a second.
+This was the shipped program before the bootloader (its hex files are kept in the project notes). x1 counts up forever. Each value is written to RAM and read back with a byte load, which checks that code and data really share the same memory, then a countdown loop keeps it on the LEDs for a while (the loop count was chosen for the slow clock of that time; at 99 MHz it would last only about a millisecond).
 
 ```
 0x00: addi x1, x0, 0         # x1 = 0
@@ -94,7 +94,7 @@ Venom32 uses the six standard RISC-V instruction formats. `rs1`, `rs2` and `rd` 
 | Address generation (Zba) | SH1ADD, SH2ADD, SH3ADD | `rd = (rs1 << n) + rs2`, array indexing in one instruction; 2 cycles (slow path) |
 | Basic bit manipulation (Zbb) | ANDN, ORN, XNOR, MIN, MINU, MAX, MAXU, ROL, ROR, RORI, REV8, ORC.B, SEXT.B, SEXT.H, ZEXT.H, CLZ, CTZ, CPOP | 2 cycles, in the ALU's slow path (see [ALU](#alu)); CLZ/CTZ/CPOP are combinational `for` loops |
 | Single-bit (Zbs) | BSET, BCLR, BINV, BEXT and the immediate forms BSETI, BCLRI, BINVI, BEXTI | bit number = low 5 bits of `rs2` or the immediate; 2 cycles (slow path) |
-| CSR (Zicsr) | CSRRW, CSRRS, CSRRC, CSRRWI, CSRRSI, CSRRCI | done in Execute, see [CSRs](#csrs-and-performance-counters) |
+| CSR (Zicsr) | CSRRW, CSRRS, CSRRC, CSRRWI, CSRRSI, CSRRCI | done in EX2, see [CSRs](#csrs-and-performance-counters) |
 | System | ECALL, EBREAK, MRET | machine-mode traps, see [Traps](#traps) |
 | Fences | FENCE, FENCE.I | executed as NOP (in-order core, one unified memory) |
 
@@ -104,23 +104,25 @@ Venom32 uses the six standard RISC-V instruction formats. `rs1`, `rs2` and `rd` 
 
 ### Pipeline
 
-> **Update (8 stages):** Execute is now split into **EX1** (forwarding and ALU operand select: `exfwdA/B`, `aluA`, `aluimmb`) and **EX2** (ALU, result select, branch comparator, JALR check, CSRs, traps). The `ex2` registers carry the operands (`ex2A`, `ex2B` = `aluA`/`aluimmb`; `ex2fwdA`, `ex2fwdB` = the forwarded register values for the branch comparator, JALR target, CSR writes and stores) and copies of the EX control signals (`ex2op`, `ex2fastsel`, `ex2ispoly`, `ex2f3`, `ex2branch`, `ex2jal`, `ex2jalr`, `ex2pred`, `ex2target`, `ex2csr`, `ex2wen`, `ex2out`, `ex2wbsel`, …). Forwarding still happens in EX1, from Memory, Load Align and Write-back; the instruction that will be in Memory next cycle is now the one in EX2. Because a result leaves EX2 one cycle later, the load-use stall became a general use stall: an instruction that reads the destination of the instruction right in front of it waits one cycle, and a load's value is forwarded from Write-back four instructions later (`nextexhit` now looks at any writer, `nextex2hit` / `ex2loadhit` add loads in EX2). A misprediction costs 5 cycles. Gowin: 76 → **82 MHz**; registering the MIN/MAX comparison at the start of the slow path (two comparators instead of four) then took it to **88 MHz**, and taking the branch outcome off the redirect address (on a misprediction the right target is simply the opposite of the prediction: `ex2pred ? pc + 4 : pc + imm`) and registering the divider's sign correction (`qout`, `rout`, in the last division cycle) to **about 88–97 MHz** depending on placement (Place Option 2, Route Option 1; the board ran at 93 MHz; since the misaligned-access trap it runs at 99 MHz, Gowin 100.1 MHz), CoreMark 2.00 → **1.58 CoreMark/MHz**. The sections below still describe the 7-stage version in detail.
-
-Each instruction goes through seven stages, and seven instructions are in flight at the same time:
+Each instruction goes through eight stages, and eight instructions are in flight at the same time:
 
 ```
-[Fetch] ─if2 regs─▶ [Fetch 2] ─id regs─▶ [Decode] ─ex regs─▶ [Execute] ─mem regs─▶ [Memory] ─la regs─▶ [Load Align] ─wb regs─▶ [Write-back]
- PC, BTB,           RAM output          split fields,      forwarding,          address to RAM     pick byte/half/word,   write the
- address to         arrives,            immediate,         ALU, MUL/DIV,        port A, stores,    sign extension,        register file,
- RAM port B         stored in idinst    control unit,      branch comparator,   result mux         lafinal mux            forward
-                                        read registers     jump target
+[IF] ─if2 regs─▶ [IF2] ─id regs─▶ [ID] ─ex regs─▶ [EX1] ─ex2 regs─▶ [EX2] ─mem regs─▶ [MEM] ─la regs─▶ [LA] ─wb regs─▶ [WB]
+ PC, BTB,         RAM output       split fields,   forwarding,       ALU, MUL/DIV,     address to RAM    pick byte/half/   write the
+ address to       arrives,         immediate,      ALU operand       branch check,     port A, stores,   word, sign        register file,
+ RAM port B       stored in        control unit,   select,           JALR target,      LR/SC, AMOs,      extension,        forward
+                  idinst           registers,      alignment check   CSRs, traps       result mux        lafinal mux
+                                   return stack
 ```
+
+In the text below, Fetch is IF, Fetch 2 is IF2, Decode is ID, Memory is MEM, Load Align is LA and Write-back is WB. Execute is split in two: **EX1** picks the operands and **EX2** computes with them.
 
 - **Fetch → Fetch 2:** the PC is the RAM's read address; the RAM's output register catches the instruction at the clock edge (the read is clocked). The `if2` registers carry what belongs to it: its address (`if2pc`), the prediction (`if2pred`, `if2ctr`, `if2target`) and `killif2`.
 - **Fetch 2 → Decode:** `idinst` stores the instruction that came out of the RAM, and the `if2` values move into `idpc`, `idpred`, `idctr`, `idtarget` and `killid`. Decode starts from a register instead of the slow RAM output; this stage was added (Fetch used to feed Decode directly) because the RAM output → control unit path had become one of the longest in the CPU. `killid` turns the instruction into a NOP after reset or a flush.
-- **Decode → Execute:** the `ex` registers hold everything Execute needs: the two operand values (`exA`, `exB`), the ALU operation (`exop`), the immediate (`exdata`), the destination register (`exout`), the source register numbers (`exopregA`, `exopregB`, used for forwarding), `funct3` (`exf3`, for the branch comparator and the LSU), the instruction's address (`expc`) and the decoded control signals (`exwen`, `exload`, `exstore`, `exalusrc`, `exbranch`, `exjal`, `exjalr`, `exauipc`, `exwbsel`).
-- **Execute → Memory:** the `mem` registers: the ALU result (`memalu`, also the load/store address), the immediate (`memdata`, the LUI value), the value a store writes (`memA`), the return address (`mempc4` = PC + 4), `memf3`, the destination register (`memout`) and the control signals `memwen`, `memstore`, `memwbsel`.
-- **Memory → Load Align:** the `la` registers: the non-load result (`ladata`, from the result mux), the destination register (`lareg`), `laenable`, and what the LSU needs to format a load: the byte offset (`laoff` = address[1:0]), the load type (`laf3`) and `laload`. The RAM's port A output register holds the loaded word.
+- **Decode → EX1:** the `ex` registers hold everything the two Execute stages need: the two operand values (`exA`, `exB`), the ALU operation (`exop`, with its one-hot form `exfastsel` and the multi-cycle flag `exispoly`), the immediate (`exdata`), the destination register (`exout`), the source register numbers (`exopregA`, `exopregB`, used for forwarding), `funct3` (`exf3`, for the branch comparator, the alignment check and the LSU), the instruction's address (`expc`) and the decoded control signals (`exwen`, `exload`, `exstore`, `exalusrc`, `exbranch`, `exjal`, `exjalr`, `exauipc`, `exwbsel`).
+- **EX1 → EX2:** the `ex2` registers: the ALU operands (`ex2A`, `ex2B` = `aluA`/`aluimmb`), the forwarded register values (`ex2fwdA`, `ex2fwdB`, for the branch comparator, the JALR target, CSR writes and stores), the immediate (`ex2data`), the address (`ex2pc`), the prediction (`ex2pred`, `ex2target`, `ex2ctr`), the result of the alignment check (`ex2misalload`, `ex2misalstore`) and copies of the control signals (`ex2op`, `ex2fastsel`, `ex2ispoly`, `ex2f3`, `ex2branch`, `ex2jal`, `ex2jalr`, `ex2csr`, `ex2wen`, `ex2out`, `ex2wbsel`, …).
+- **EX2 → Memory:** the `mem` registers: the ALU result (`memalu`, also the load/store address), the immediate (`memdata`, the LUI value), the value a store writes (`memA`), the return address (`mempc4` = PC + 4), `memf3`, the destination register (`memout`) and the control signals `memwen`, `memstore`, `memwbsel`. `memmisal` marks an instruction that trapped because of a misaligned address (see [Traps](#traps)).
+- **Memory → Load Align:** the `la` registers: the non-load result (`ladata`, from the result mux), the destination register (`lareg`), `laenable`, and what the LSU needs to format a load: the byte offset (`laoff` = address[1:0]), the load type (`laf3`), `laload`, and `lauart` / `larx` (the load reads one of the two UART addresses instead of the RAM). The RAM's port A output register holds the loaded word.
 - **Load Align → Write-back:** `wbdata` (the final value, `lafinal`), `wbreg` (destination register) and `wbenable` (write or not). The register file is written from these.
 
 ### Control unit
@@ -131,7 +133,7 @@ For register instructions the decoder looks at `funct7` first (it names the grou
 
 The ALU's second operand is either `rs2` or the immediate (`alusrc`). Its first operand is `rs1`, or the instruction's own PC for AUIPC.
 
-The result is chosen by a 4-input mux (`wbsel`). For loads the value comes from Load Align instead (`lafinal = laload ? loaddata : ladata`):
+The result is chosen by a 4-input mux (`wbsel`). For loads the value comes from Load Align instead (`lafinal`: `loaddata`, or the UART status / received byte when the address is `0xFFF0` / `0xFFF4`; `ladata` for everything else):
 
 - `00`: ALU result (arithmetic/logic instructions, AUIPC)
 - `01`: data from the load-store unit (loads)
@@ -145,19 +147,19 @@ The ALU is split in two so that its final result mux stays short:
 - **Fast path (1 cycle):** ADD, SUB, XOR, AND, OR, SLL, SRL, SRA, SLT, SLTU. These are about 90% of the ALU operations in real programs (measured on Embench).
 - **Slow path (2 cycles):** the other 25 B-extension operations (SH1ADD … CPOP). In the first cycle their operands are copied into `sa` and `sb`; in the second cycle `slowres` is computed from them.
 
-The result is chosen one-hot, the same way as the forwarding inputs. Which fast result to take is decided one cycle early, in Decode: `exfastsel <= (!csr && aluop < 10) ? (10'd1 << aluop) : 10'd0`, so exactly one of its 10 bits is set for a fast operation. The multi-cycle results (multiplier, divider, slow path: `polyres`) are picked by the registered `exispoly`, and a CSR read by `excsr`. Exactly one select is 1, so the whole choice is a single AND-OR instead of a chain of muxes:
+The result is chosen one-hot, the same way as the forwarding inputs. Which fast result to take is decided two stages early, in Decode: `exfastsel <= (!csr && aluop < 10) ? (10'd1 << aluop) : 10'd0`, so exactly one of its 10 bits is set for a fast operation; it travels with the instruction and is used in EX2 as `ex2fastsel`. The multi-cycle results (multiplier, divider, slow path: `polyres`) are picked by the registered `ex2ispoly`, and a CSR read by `ex2csr`. Exactly one select is 1, so the whole choice is a single AND-OR instead of a chain of muxes:
 
 ```verilog
 fastres = ({32{fastsel[ALUADD]}} & addresult) | ({32{fastsel[ALUSUB]}} & diff) | ... ;
 result  = fastres | ({32{poly}} & polyres);                    // alu.v
-memalu <= ({32{excsr}} & csrdata) | aluresult;                 // datapath.v
+memalu <= ({32{ex2csr}} & csrdata) | aluresult;                 // datapath.v
 ```
 
-A slow operation reuses the multi-cycle mechanism of MUL/DIV (`ispoly`, `runi`, see [Multiplier and divider](#multiplier-and-divider)): in the first cycle the pipeline stalls and the two operands are copied into `sa` and `sb`; in the second cycle `slowres` is computed from `sa`/`sb`, `runi` is set and `done` is 1, so the instruction moves on. Copying the operands first keeps the forwarding mux and the heavy slow operations (CPOP, CLZ, rotates) out of the same cycle. No extra ready flag is needed, because `runi` already waits exactly one cycle. On CoreMark this costs 1.8% more cycles; the shorter mux, together with the precomputed forwarding below, raised Fmax from 59 to 71.5 MHz.
+A slow operation reuses the multi-cycle mechanism of MUL/DIV (`ispoly`, `runi`, see [Multiplier and divider](#multiplier-and-divider)): in the first cycle the pipeline stalls and the two operands are copied into `sa` and `sb`; in the second cycle `slowres` is computed from `sa`/`sb`, `runi` is set and `done` is 1, so the instruction moves on. The MIN/MAX comparison is registered in the same first cycle (`isasmallb`, `isasmallbs`). Copying the operands first keeps the heavy slow operations (CPOP, CLZ, rotates) in a cycle of their own. No extra ready flag is needed, because `runi` already waits exactly one cycle. On CoreMark this cost 1.8% more cycles; the shorter mux, together with the precomputed forwarding below, raised Fmax from 59 to 71.5 MHz (measured when it was added, in an earlier version of the pipeline).
 
 ### Branches and jumps
 
-Branches are resolved in Execute. A small comparator, separate from the ALU, checks the condition given by `funct3` on the forwarded operands:
+Branches are resolved in EX2. A small comparator, separate from the ALU, checks the condition given by `funct3` on the forwarded operands (`ex2fwdA`, `ex2fwdB`):
 
 | funct3 | Branch | Taken if |
 |--------|--------|----------|
@@ -169,17 +171,17 @@ Branches are resolved in Execute. A small comparator, separate from the ALU, che
 | `111` | BGEU | rs1 >= rs2 (unsigned) |
 
 ```verilog
-assign jalrtarget  = (exdata + exfwdA) & ~32'd1;
-assign actualtaken = (exbranch && istkn) || exjal || exjalr;            // what really happened
-assign mispred     = (actualtaken != expred) ||                         // wrong direction, or
-                     (exjalr && jalrtarget != {16'd0, extarget});       // JALR went somewhere else
-wire   flushnow    = (mispred || extrap || exmret) && !amostall && !redir;
-assign target = extrap ? mtvecout : exmret ? mepcout :
-                exjalr ? jalrtarget :
-                actualtaken ? expc + exdata : expc + 4;
+assign jalrtarget  = (ex2data + ex2fwdA) & ~32'd1;
+assign actualtaken = (ex2branch && istkn) || ex2jal || ex2jalr;         // what really happened
+assign mispred     = (actualtaken != ex2pred) ||                        // wrong direction, or
+                     (ex2jalr && jalrtarget != {16'd0, ex2target});     // JALR went somewhere else
+wire   flushnow    = (mispred || ex2trap || ex2mret) && !amostall && !redir;
+assign target = ex2trap ? mtvecout : ex2mret ? mepcout :
+                ex2jalr ? jalrtarget :
+                ex2pred ? ex2pc + 4 : ex2pc + ex2data;                  // the opposite of the prediction
 ```
 
-When a misprediction is found in Execute, `flushnow` is registered first (`redir`, `redirpc`) and acts one cycle later: the PC jumps to `redirpc`, `killif2` and `killid` turn the instructions in Fetch 2 and Decode into NOPs (`addi x0, x0, 0`) and the `ex` control signals are cleared, so the wrong instructions behind the branch are thrown away. Delaying the redirect by one cycle takes the branch comparator off the PC's path; meanwhile the wrong-path instruction in Execute is blocked from writing anything (registers, memory, CSRs, the predictor). A misprediction costs four cycles; a correct prediction costs nothing. A JALR's target comes from a register, so besides the direction its predicted target (`extarget`, carried down from Fetch) is compared with the real one. The JALR target has its own adder and wire (`jalrtarget`), so this check runs side by side with the branch comparator instead of after it: when it went through the `target` mux, which depends on the branch outcome, the two long paths were in series and Fmax fell from 68 to 65 MHz; with its own wire it rose to 73.5 MHz. JAL and JALR write their return address (`mempc4`) through the write-back mux.
+When a misprediction is found in EX2, `flushnow` is registered first (`redir`, `redirpc`) and acts one cycle later: the PC jumps to `redirpc`, `killif2` and `killid` turn the instructions in Fetch 2 and Decode into NOPs (`addi x0, x0, 0`) and the control signals of the `ex` and `ex2` registers are cleared, so the wrong instructions behind the branch are thrown away. Delaying the redirect by one cycle takes the branch comparator off the PC's path; meanwhile the first wrong-path instruction has reached EX2, where `!flush` blocks it from writing anything (registers, memory, CSRs, the predictor). A misprediction costs five cycles; a correct prediction costs nothing. The redirect address does not depend on the branch outcome: `target` is only used when the prediction was wrong, so for a branch or JAL the right address is simply the opposite of the prediction (PC + 4 if it was predicted taken, PC + imm if not). A JALR's target comes from a register, so besides the direction its predicted target (`ex2target`, carried down from Fetch) is compared with the real one. The JALR target has its own adder and wire (`jalrtarget`), so this check runs side by side with the branch comparator instead of after it: when it went through the `target` mux, which then depended on the branch outcome, the two long paths were in series and Fmax fell from 68 to 65 MHz; with its own wire it rose to 73.5 MHz (measured before Execute was split). JAL and JALR write their return address (`mempc4`) through the write-back mux.
 
 ### Branch prediction
 
@@ -199,32 +201,32 @@ wire hit       = valid[idx] && (tagmem[idx] == pc[15:8]);
 assign predtaken = hit && ctrmem[idx][1];
 ```
 
-The prediction travels down the pipeline with its instruction (`idpred` → `expred`, together with the counter value and the predicted target `idtarget` → `extarget`). In Execute the real outcome is compared with it, and the table entry is written: valid, tag, target and the counter moved one step toward taken or not taken (it saturates at `11` and `00`, so one odd outcome in a loop does not flip the prediction). Carrying the counter down the pipeline means the table needs only one read port. The table write happens one cycle after Execute (the update signals are registered first), which takes the predictor off the longest path at no cost in cycles. Branches, JAL and JALR are predicted. For JALR the table stores the target it jumped to last time (`.updtarget(exjalr ? target : expc + exdata)`), which is right most of the time for switch tables and function pointers that keep going to the same place.
+The prediction travels down the pipeline with its instruction (`idpred` → `expred` → `ex2pred`, together with the counter value and the predicted target `idtarget` → `extarget` → `ex2target`). In EX2 the real outcome is compared with it, and the table entry is written: valid, tag, target and the counter moved one step toward taken or not taken (it saturates at `11` and `00`, so one odd outcome in a loop does not flip the prediction). Carrying the counter down the pipeline means the table needs only one read port. The table write happens one cycle after EX2 (the update signals are registered first), which takes the predictor off the longest path at no cost in cycles. Branches, JAL and JALR are predicted. For JALR the table stores the target it jumped to last time (`.updtarget(ex2jalr ? target : ex2pc + ex2data)`), which is right most of the time for switch tables and function pointers that keep going to the same place.
 
-On CoreMark, conditional branches are predicted in the right direction 92.5% of the time. Until JALR was predicted, every one of CoreMark's 7,962 JALRs flushed the pipeline; now 4,168 of them are predicted correctly, which cut the run from 504,779 to 492,458 cycles (−2.4%). A trace of all 75,545 CoreMark branches and jumps, replayed through models of other predictors, showed that a gshare predictor (global history) would add only half a percentage point here, and a return-address stack little (on CoreMark most JALRs are switch-table jumps, not returns), so the table itself stays simple. Returns are handled by the [return-address stack](#return-address-stack) in Decode. Simulated table sizes (before JALR prediction): 16 entries 489,716 cycles, 64 entries 482,734, 256 entries 482,268, 1024 entries 481,874, so 64 is where it stops paying off.
+These measurements were made when the predictor was built, on shorter versions of the pipeline (a misprediction cost fewer cycles than now). On CoreMark, conditional branches are predicted in the right direction 92.5% of the time. Until JALR was predicted, every one of CoreMark's 7,962 JALRs flushed the pipeline; now 4,168 of them are predicted correctly, which cut the run from 504,779 to 492,458 cycles (−2.4%). A trace of all 75,545 CoreMark branches and jumps, replayed through models of other predictors, showed that a gshare predictor (global history) would add only half a percentage point here, and a return-address stack little (on CoreMark most JALRs are switch-table jumps, not returns), so the table itself stays simple. Returns are handled by the [return-address stack](#return-address-stack) in Decode. Simulated table sizes (before JALR prediction): 16 entries 489,716 cycles, 64 entries 482,734, 256 entries 482,268, 1024 entries 481,874, so 64 is where it stops paying off.
 
 ### Return-address stack
 
-`ras.v` is a 16-entry stack of return addresses. In Decode, a JAL/JALR whose `rd` is a link register (x1 or x5) is a call and pushes its PC + 4; a JALR whose `rs1` is a link register and whose `rd` is not is a return and pops (the hint convention of the RISC-V spec). Push and pop happen only when Decode really moves on (`idmove`: no stall, load-use stall or flush), so an instruction waiting in Decode does not push twice.
+`ras.v` is a 16-entry stack of return addresses. In Decode, a JAL/JALR whose `rd` is a link register (x1 or x5) is a call and pushes its PC + 4; a JALR whose `rs1` is a link register and whose `rd` is not is a return and pops (the hint convention of the RISC-V spec). Push and pop happen only when Decode really moves on (`idmove`: no stall, use stall or flush), so an instruction waiting in Decode does not push twice.
 
-When the branch table's prediction for a return differs from the top of the stack, Decode redirects the PC to the stack's address (`rasredir`) and turns the two younger instructions in Fetch and Fetch 2 into NOPs, so a mispredicted return costs 2 cycles instead of 4. The stack's address is also carried to Execute as the predicted target, so Execute checks the return against it. The pointer simply wraps when more than 16 calls are nested, and a call on a wrong path can leave a stale entry; both only cost a misprediction, which Execute corrects.
+When the branch table's prediction for a return differs from the top of the stack, Decode redirects the PC to the stack's address (`rasredir`) and turns the two younger instructions in Fetch and Fetch 2 into NOPs, so a mispredicted return costs 2 cycles instead of 5. The stack's address is also carried to EX2 as the predicted target, so EX2 checks the return against it. The pointer simply wraps when more than 16 calls are nested, and a call on a wrong path can leave a stale entry; both only cost a misprediction, which EX2 corrects.
 
-On CoreMark the gain is small (0.18% fewer cycles), because most of its JALRs are switch-table jumps, not returns. On Embench-IoT programs with more calls it is up to 1.3% (0.4% on average). It did not lower Fmax and costs about 200 logic cells.
+Measured on the 7-stage version, where it was added: on CoreMark the gain is small (0.18% fewer cycles), because most of its JALRs are switch-table jumps, not returns. On Embench-IoT programs with more calls it is up to 1.3% (0.4% on average). It did not lower Fmax and cost about 200 logic cells.
 
 ### Forwarding (data hazards)
 
-An instruction may need a register that an earlier instruction has not written yet. The value is forwarded from the stage that holds it. The decision *where* the value comes from is made one cycle early, while the instruction is still in Decode, and stored in 1-bit registers, so Execute only has a mux and no comparisons at the start of its cycle:
+An instruction may need a register that an earlier instruction has not written yet. The value is forwarded from the stage that holds it. The decision *where* the value comes from is made one cycle early, while the instruction is still in Decode, and stored in 1-bit registers, so EX1 only has a mux and no comparisons at the start of its cycle:
 
 ```verilog
 // Decode: an older instruction is being written back right now
 assign fwdA   = (wbenable && (wbreg == opregA) && (wbreg != 0)) ? wbdata : reddataA;
-// next cycle: who will be in Execute, Memory and Load Align
+// next cycle: who will be in EX1, Memory and Load Align
 assign pipemove   = !stall;
-assign nextexregA = pipemove ? opregA: exopregA;        // instruction stalled in Execute stays
-assign nextmemwen = pipemove ? exwen: (amostall && memwen);
-assign nextmemreg = pipemove ? exout: memout;
+assign nextexregA = pipemove ? opregA: exopregA;        // instruction stalled in EX1 stays
+assign nextmemwen = pipemove ? ex2wen: (amostall && memwen);
+assign nextmemreg = pipemove ? ex2out: memout;
 assign nextlawen  = memwen && !amostall && (memwbsel != 2'b01);
-assign nextmemwbsel = pipemove ? exwbsel: memwbsel;
+assign nextmemwbsel = pipemove ? ex2wbsel: memwbsel;
 assign memhitA = nextmemwen && (nextmemreg == nextexregA) && (nextexregA != 0);
 assign lahitA  = nextlawen  && (memout     == nextexregA) && (nextexregA != 0);
 assign wbhitA  = laenable   && (lareg      == nextexregA) && (nextexregA != 0);
@@ -235,7 +237,7 @@ fwdmempc4A  <= memhitA && (nextmemwbsel == 2'b11);   // JAL/JALR return address 
 fwdlaA      <= lahitA && !memhitA;
 fwdwbA      <= wbhitA && !memhitA && !lahitA;
 fwdnoneA    <= !memhitA && !lahitA && !wbhitA;       // register file value
-// Execute: a flat AND-OR mux, no priority chain
+// EX1: a flat AND-OR mux, no priority chain
 assign exfwdA = ({32{fwdmemaluA}}  & memalu)  |
                 ({32{fwdmemdataA}} & memdata) |
                 ({32{fwdmempc4A}}  & mempc4)  |
@@ -244,25 +246,35 @@ assign exfwdA = ({32{fwdmemaluA}}  & memalu)  |
                 ({32{fwdnoneA}}    & exA);
 ```
 
-(and the same for B). The newest value wins: Memory first, then Load Align, then Write-back. Each comparison looks one stage back, because one cycle later every instruction will have moved one stage on. When Execute is stalled (MUL, DIV, a slow ALU operation, an AMO), the instruction in Execute stays, Memory gets a bubble (or keeps the AMO), and the decisions are recomputed for that situation. This took 3 ns off the start of the three longest paths (ALU result, slow path, branch redirect). A load is never forwarded from Load Align: its value comes out of the RAM and the LSU in that stage, and sending it on to the ALU in the same cycle made the longest path of the whole CPU. It is forwarded one cycle later from Write-back, out of a register. An SC result is not forwarded from Memory either (the reservation check is a 32-bit compare); it is forwarded from Load Align, and the load-use stall treats SC like a load. Which value of the Memory stage to take (ALU result, LUI immediate or JAL/JALR return address) is also decided one cycle early, so `memwbsel` is no longer on the path into the ALU; and because the decisions are one-hot (the priority is already in them), `exfwdA` is a flat AND-OR of six values instead of a chain of muxes. `{32{x}}` repeats the bit `x` 32 times, so each term is either the value or zero. x0 is never forwarded, so writes to x0 are ignored as RISC-V requires. `exfwdA` and `exfwdB` feed the ALU and the branch comparator, `exfwdB` is also the value a store carries into Memory, and `exfwdA` is the base of the JALR target.
+(and the same for B). The newest value wins: Memory first, then Load Align, then Write-back. Each comparison looks one stage back, because one cycle later every instruction will have moved one stage on: the instruction that will be in Memory is the one in EX2 now. A result that is still in EX2 cannot be forwarded, so an instruction that needs the result of the one directly in front of it waits one cycle (see [Use stall](#use-stall)). When EX2 is stalled (MUL, DIV, a slow ALU operation, an AMO), the instructions in EX1 and EX2 stay, Memory gets a bubble (or keeps the AMO), and the decisions are recomputed for that situation. When this was added it took 3 ns off the start of the three longest paths of that time (ALU result, slow path, branch redirect). A load is never forwarded from Load Align: its value comes out of the RAM and the LSU in that stage, and sending it on to the ALU in the same cycle made the longest path of the whole CPU. It is forwarded one cycle later from Write-back, out of a register. An SC result is not forwarded from Memory either (the reservation check is a 32-bit compare); the use stall treats SC like a load, so its result also comes from Write-back. Which value of the Memory stage to take (ALU result, LUI immediate or JAL/JALR return address) is also decided one cycle early, so `memwbsel` is no longer on the path into the ALU; and because the decisions are one-hot (the priority is already in them), `exfwdA` is a flat AND-OR of six values instead of a chain of muxes. `{32{x}}` repeats the bit `x` 32 times, so each term is either the value or zero. x0 is never forwarded, so writes to x0 are ignored as RISC-V requires. EX1 ends by choosing the ALU operands (`aluA` = `exfwdA` or the PC, `aluimmb` = `exfwdB` or the immediate) and registering them as `ex2A` and `ex2B`. The forwarded values themselves go to EX2 as `ex2fwdA` and `ex2fwdB`: they feed the branch comparator, `ex2fwdB` is also the value a store carries into Memory, and `ex2fwdA` is the base of the JALR target and the value a CSR instruction writes.
 
-### Load-use stall
+### Use stall
 
-A load's value is ready to forward only in Write-back. An instruction that needs it must wait in Decode while the load is in Execute or Memory. The condition is: the load in Execute (or Memory) writes a register that the instruction in Decode reads.
+Forwarding starts from Memory, so a result is too late for the instruction directly behind it, and a load's value is ready to forward only in Write-back. An instruction that reads such a register waits in Decode:
+
+| Distance to the instruction that writes the register | ALU, LUI, JAL/JALR, CSR | Load, AMO, SC |
+|---|---|---|
+| 1 (the very next instruction) | 1 cycle | 3 cycles |
+| 2 | 0 | 2 cycles |
+| 3 | 0 | 1 cycle |
+| 4 or more | 0 | 0 |
+
+So Decode must hold when the instruction in EX1 writes a register it reads (whatever kind of instruction that is), or when a load in EX2 or Memory does.
 
 Checking this in Decode itself put a long chain in one cycle (Decode's instruction → its source registers → compare → `stall` → PC → predictor). So the decision is made one cycle early and kept in a flip-flop, `preloadstall`, and `loadstall` simply reads it:
 
-- **Normal cycle:** everyone moves one step, so next cycle's Decode instruction is the one now coming out of the RAM in Fetch 2 (its `rs1`/`rs2` are always at bits [19:15]/[24:20], no decoding needed), next cycle's Execute is today's Decode, and next cycle's Memory is today's Execute. If the Fetch 2 instruction will be killed (`killif2`), there is no reason to wait.
-- **`stall` cycle** (MUL/DIV/AMO): Decode and Execute hold, Memory becomes a bubble unless an AMO is waiting there.
-- **`loadstall` cycle:** Decode holds, a bubble goes into Execute and today's Execute moves to Memory.
+- **Normal cycle:** everyone moves one step, so next cycle's Decode instruction is the one now coming out of the RAM in Fetch 2 (its `rs1`/`rs2` are always at bits [19:15]/[24:20], no decoding needed). It is compared with today's Decode (`nextexhit`, any instruction that writes a register), today's EX1 (`nextmemhit`, loads and SC) and today's EX2 (`nextex2hit`, loads and SC). If the Fetch 2 instruction will be killed (`killif2`), there is no reason to wait.
+- **`stall` cycle** (MUL/DIV/slow ALU operation/AMO): Decode, EX1 and EX2 hold, so the instruction in Decode is compared with EX1 (any writer), EX2 (loads and SC, `ex2loadhit`) and, while an AMO waits there, Memory.
+- **`loadstall` cycle:** Decode holds, a bubble goes into EX1, today's EX1 moves to EX2 and today's EX2 to Memory. Only a load or SC in one of those two keeps Decode waiting.
+- **Flush:** the instruction in Decode is thrown away, so the flip-flop is cleared.
 
 ```verilog
 assign loadstall = preloadstall;
 // normal cycle:
-preloadstall <= !killif2 && (nextexhit || nextmemhit);   // compares against outinsmem[19:15] / [24:20]
+preloadstall <= !killif2 && (nextexhit || nextmemhit || nextex2hit);   // compares against outinsmem[19:15] / [24:20]
 ```
 
-When `loadstall` is 1, the PC and Decode hold, and a bubble goes into Execute. The instruction right after a load waits 2 cycles, one with an instruction in between waits 1, and with two in between there is no wait. In simulation `preloadstall` was checked against the old, directly computed `loadstall` on every cycle of the riscv-tests and CoreMark before switching over.
+When `loadstall` is 1, the PC, Fetch 2 and Decode hold, and a bubble goes into EX1. When the early decision was introduced (7-stage version), `preloadstall` was checked in simulation against the old, directly computed `loadstall` on every cycle of the riscv-tests and CoreMark before switching over.
 
 ### Multiplier and divider
 
@@ -274,14 +286,14 @@ assign bext = {signb & b[31], b};
 // cycle 1: ra <= aext; rb <= bext;   cycle 2: prod <= ra * rb; done <= 1;
 ```
 
-The operands are registered first and multiplied in the next cycle, so the multiplier does not become the longest path. A multiply takes 3 cycles in Execute (start, multiply, result), measured in the 8-stage version. MULH/MULHSU/MULHU return the upper 32 bits of the 64-bit product.
+The operands are registered first and multiplied in the next cycle, so the multiplier does not become the longest path. A multiply takes 3 cycles in EX2 (start, multiply, result), measured in the 8-stage version. MULH/MULHSU/MULHU return the upper 32 bits of the 64-bit product.
 
 **Divider (`div32bit.v`).** Restoring long division, one quotient bit per cycle: 32 cycles plus start and finish, 35 cycles in total (measured). The sign logic lives inside the module: it works on absolute values and negates the result when needed. Division by zero returns all ones for the quotient and the dividend for the remainder, and the signed overflow case (−2³¹ / −1) follows the RISC-V rules.
 
-When a MUL, DIV or slow ALU instruction reaches Execute (the same mechanism for all of them):
+When a MUL, DIV or slow ALU instruction reaches EX2 (the same mechanism for all of them):
 
-1. A one-cycle `start` pulse is sent to the ALU and the `runi` flag is set. Whether an instruction is multi-cycle is decided when it enters Execute and kept in a register (`exispoly <= aluop >= ALUMUL`), so `stall` does not have to decode `exop` at the start of the cycle; this took about 2 ns off the CSR and forwarding paths.
-2. The `stall` signal holds the PC, Decode and the `ex` registers, and sends bubbles into Memory.
+1. A one-cycle `start` pulse (`polystart`) is sent to the ALU and the `runi` flag is set. Whether an instruction is multi-cycle is decided in Decode and kept in a register that travels with it (`exispoly`, then `ex2ispoly`), so `stall` does not have to decode `ex2op` at the start of the cycle; when this was added it took about 2 ns off the CSR and forwarding paths.
+2. The `stall` signal holds the PC, Fetch 2, Decode and the `ex` and `ex2` registers, and sends bubbles into Memory.
 3. When the ALU raises `done`, the result moves on, `runi` is cleared, and the PC advances.
 
 ### Atomics (A)
@@ -298,7 +310,7 @@ wire scok = memsc && resvalid && (resaddr == memalu);
 
 **AMOs (Zaamo).** An AMO reads a word, combines it with `rs2` and writes the result back, all to one address, and returns the old value in `rd`. Because RAM reads are clocked, the AMO stays in the Memory stage for four cycles, counted by `amoctn`:
 
-1. **Read cycle** (`amoctn = 0`): the RAM reads the word. `amostall` holds the PC, Decode and Execute, keeps the AMO in Memory and sends a bubble into Load Align.
+1. **Read cycle** (`amoctn = 0`): the RAM reads the word. `amostall` holds the PC, Decode, EX1 and EX2, keeps the AMO in Memory and sends a bubble into Load Align.
 2. **Hold cycle** (`amoctn = 1`): the old word is on the RAM output (`loaddata`) and is copied into the register `amoold`.
 3. **Compute cycle** (`amoctn = 2`): `amoresult` is computed from `amoold` and `rs2` (add, swap, xor, and, or, min, max, minu, maxu) and stored in a register (`amoresult` is written in an `always @(posedge clk)` block).
 4. **Write cycle** (`amoctn = 3`): the registered `amoresult` is written back to the RAM.
@@ -307,10 +319,10 @@ Computing from a register instead of straight from the RAM output keeps the RAM 
 
 ```verilog
 wire amostall = memamo && (amoctn != 2'd3);
-wire stall    = (runi ? !aludone : ispoly) || amostall;
+wire stall    = (runi ? !aludone : (ex2ispoly && !flush)) || amostall;
 ```
 
-The control unit marks an AMO like a load (`memread = 1`, write-back from RAM). A RAM lane does not update its read output in a cycle where it writes, so in Load Align the RAM output still holds the old value, and it reaches `rd` through the normal load path. The load-use stall also covers AMOs without any change. While Execute is frozen by a stall, its operands are refreshed from the forwarding network every cycle (`exA <= exfwdA`), so a value that leaves the forwarding window during the stall is not lost.
+The control unit marks an AMO like a load (`memread = 1`, write-back from RAM). A RAM lane does not update its read output in a cycle where it writes, so in Load Align the RAM output still holds the old value, and it reaches `rd` through the normal load path. The use stall treats an AMO like any other load. While EX1 is frozen by a stall, its operands are refreshed from the forwarding network every cycle (`exA <= exfwdA`), so a value that leaves the forwarding window during the stall is not lost.
 
 ### Memory and the load-store unit
 
@@ -328,7 +340,7 @@ Inside, the RAM is four separate 8-bit memories, one per byte lane, made with a 
 
 ### CSRs and performance counters
 
-All CSR work happens in `csr.v`, a separate module next to Execute. A CSR instruction reads the old value of the CSR and writes a new one in the same instruction:
+All CSR work happens in `csr.v`, a separate module next to EX2. A CSR instruction reads the old value of the CSR and writes a new one in the same instruction:
 
 | funct3 | Instruction | rd ← | CSR ← |
 |--------|-------------|------|-------|
@@ -336,7 +348,7 @@ All CSR work happens in `csr.v`, a separate module next to Execute. A CSR instru
 | `010` / `110` | CSRRS / CSRRSI | old CSR | old CSR \| rs1 / uimm (set bits) |
 | `011` / `111` | CSRRC / CSRRCI | old CSR | old CSR & ~rs1 / uimm (clear bits) |
 
-CSRRS/CSRRC do not write when the rs1 field is 0, so `csrr rd, csr` (= `csrrs rd, csr, x0`) only reads. The CSR address is the low 12 bits of the I-type immediate (`exdata[11:0]`), rs1 comes through forwarding (`exfwdA`), and the 5-bit `uimm` is the rs1 field itself (`exopregA`). The old value replaces the ALU result on its way into `memalu`, so it travels down the pipeline and is forwarded like any other result.
+CSRRS/CSRRC do not write when the rs1 field is 0, so `csrr rd, csr` (= `csrrs rd, csr, x0`) only reads. The CSR address is the low 12 bits of the I-type immediate (`ex2data[11:0]`), rs1 comes through forwarding (`ex2fwdA`), and the 5-bit `uimm` is the rs1 field itself (`ex2opregA`). The old value replaces the ALU result on its way into `memalu`, so it travels down the pipeline and is forwarded like any other result.
 
 | CSR | Address | |
 |-----|---------|-|
@@ -347,22 +359,36 @@ CSRRS/CSRRC do not write when the rs1 field is 0, so `csrr rd, csr` (= `csrrs rd
 | `mtvec` | `0x305` | trap handler address (direct mode, low 2 bits always 0) |
 | `mepc` | `0x341` | address of the instruction that trapped (low 2 bits always 0) |
 | `mcause` | `0x342` | why the trap happened (11 = ECALL, 3 = EBREAK, 4 = misaligned load / LR, 6 = misaligned store / SC / AMO) |
+| `mtval` | `0x343` | the address of the misaligned access; 0 after ECALL and EBREAK |
 
-An instruction counts as retired when it leaves Execute (`exvalid && !stall`). `exvalid` marks real instructions, so bubbles and flushed instructions are not counted. For now writes to the counters are ignored. `mscratch`, `mtvec`, `mepc` and `mcause` are writable. Other addresses read as 0.
+An instruction counts as retired when it leaves EX2 (`ex2valid && !stall && !flush`). `ex2valid` marks real instructions, so bubbles and flushed instructions are not counted. For now writes to the counters are ignored. `mscratch`, `mtvec`, `mepc`, `mcause` and `mtval` are writable. Other addresses read as 0.
 
-**CoreMark:** **1.58 CoreMark/MHz** with Execute split in two (about 157 CoreMark at the board's 99 MHz; 1.76 CoreMark/MHz, about 175 CoreMark, when compiled with `-mtune=sifive-7-series`, which schedules instructions around the use stalls); the 7-stage version below had **2.00 CoreMark/MHz**, about **152 CoreMark at 76 MHz** (clang `-O2`, `-march=rv32im_zba_zbb_zbs_zicsr`, simulated on the real source files, time measured with `mcycle`; CRCs match the reference). Moving the multiplier onto the DSP block took it from 1.19 to 1.85, and branch prediction to 2.04. The delayed branch redirect and the 2-cycle slow ALU path then gave back a few percent per MHz in exchange for a much faster clock (1.98 at 71.5 MHz), JALR prediction brought it back to 2.03, and the Fetch 2 stage (one more instruction thrown away on a misprediction) took it to 1.99 (the later speed-ups, precomputed load-use stall, registered AMO result, `sa`/`sb` and the one-hot result select, did not change it); the return-address stack then took it to 2.00. The biggest remaining loss is load-use stalls (about 16% of the cycles): a load's value can only be used two cycles after it, because of the Load Align stage.
+**CoreMark:** **1.58 CoreMark/MHz** in this 8-stage version, with Execute split in two (about 157 CoreMark at the board's 99 MHz; 1.76 CoreMark/MHz, about 175 CoreMark, when compiled with `-mtune=sifive-7-series`, which schedules instructions around the use stalls); the 7-stage version before it had **2.00 CoreMark/MHz**, about **152 CoreMark at 76 MHz** (clang `-O2`, `-march=rv32im_zba_zbb_zbs_zicsr`, simulated on the real source files, time measured with `mcycle`; CRCs match the reference). Moving the multiplier onto the DSP block took it from 1.19 to 1.85, and branch prediction to 2.04. The delayed branch redirect and the 2-cycle slow ALU path then gave back a few percent per MHz in exchange for a much faster clock (1.98 at 71.5 MHz), JALR prediction brought it back to 2.03, and the Fetch 2 stage (one more instruction thrown away on a misprediction) took it to 1.99 (the later speed-ups, precomputed load-use stall, registered AMO result, `sa`/`sb` and the one-hot result select, did not change it); the return-address stack then took it to 2.00. The biggest loss of the 7-stage version was load-use stalls (about 16% of the cycles), because of the Load Align stage; splitting Execute made these waits one cycle longer, added a one-cycle wait after every other result that is used right away, and made a misprediction cost five cycles instead of four, which is why CoreMark/MHz dropped from 2.00 to 1.58 while the clock went up.
 
 **Earlier measurement:** a C program (clang `-O2`: insertion sort of 200 numbers, CRC32, 8×8 matrix multiply) runs 89,338 instructions in 155,256 cycles: **IPC ≈ 0.58**, about **36 MIPS at 63 MHz** (the Fmax at that time). The main losses then were the 32-cycle multiplier, the 2-cycle taken-branch penalty and load-use stalls; the first two have since been fixed.
 
 ### Traps
 
-ECALL, EBREAK and MRET are decoded in `controlunit.v` (opcode SYSTEM, funct3 = 0, told apart by bits [31:20]: `0x000`, `0x001`, `0x302`) and travel to Execute like other control signals (`execall`, `exebreak`, `exmret`). In Execute they work like a jump:
+ECALL, EBREAK and MRET are decoded in `controlunit.v` (opcode SYSTEM, funct3 = 0, told apart by bits [31:20]: `0x000`, `0x001`, `0x302`) and travel to EX2 like other control signals (`ex2ecall`, `ex2ebreak`, `ex2mret`). In EX2 they work like a jump:
 
-- **ECALL / EBREAK** (`extrap`): `csr.v` saves the instruction's own PC in `mepc` and the cause in `mcause` (11 or 3), and the PC jumps to `mtvec`.
-- **Misaligned load / store / AMO** (8-stage version): EX1 adds only the low two address bits (`exaddrlow = exfwdA[1:0] + exdata[1:0]`) and checks them against the access size (`exf3[1:0]`: word needs `00`, half needs bit 0 clear); the result is registered as `ex2misalload` (loads, LR) and `ex2misalstore` (stores, SC, AMOs). In EX2 `ex2misal` joins `ex2trap` (mcause 4 or 6) and clears the instruction's Memory-stage enables (`memwen`, `memstore`, `memlr`, `memsc`, `memamo`), because the flush arrives one cycle late and the trapping instruction itself still moves into Memory. `mtval` is not implemented yet.
+- **ECALL / EBREAK** (`ex2trap`): `csr.v` saves the instruction's own PC in `mepc` and the cause in `mcause` (11 or 3), sets `mtval` to 0, and the PC jumps to `mtvec`.
+- **Misaligned load / store / AMO**: EX1 adds only the low two address bits (`exaddrlow = exfwdA[1:0] + exdata[1:0]`) and checks them against the access size (`exf3[1:0]`: word needs `00`, half needs bit 0 clear); the result is registered as `ex2misalload` (loads, LR) and `ex2misalstore` (stores, SC, AMOs). In EX2 `ex2misal` joins `ex2trap` (mcause 4 or 6) and clears the instruction's Memory-stage enables (`memwen`, `memstore`, `memlr`, `memsc`, `memamo`), because the flush arrives one cycle late and the trapping instruction itself still moves into Memory. The address goes into `mtval` one cycle later, see below.
 - **MRET**: the PC jumps to `mepc`.
 
-Both reuse the branch machinery: they are added to `flush` (the two younger instructions are killed) and to the `target` mux. `mepc` points at the ECALL itself, so a handler that wants to continue after it adds 4 to `mepc` before MRET:
+All of them reuse the branch machinery: they are added to `flushnow` (the five younger instructions are killed, so a trap or MRET costs five cycles like a misprediction) and to the `target` mux.
+
+**`mtval`** holds the address of the misaligned access, so a handler can see which address was wrong without decoding the instruction. That address is the ALU's result, and writing it into `mtval` in the same cycle as `mepc` and `mcause` made ALU → `mtval` the longest path of the CPU: Fmax fell from 100.1 to 83.4 MHz. So it is written one cycle later. By then the address is already in the register `memalu`, where every load and store puts it, and a flip-flop (`memmisal`) remembers that the instruction now in Memory trapped because of its address:
+
+```verilog
+memmisal <= ex2misal && !stall && !flush;     // datapath.v, with the mem registers
+// csr.v
+if(trap) begin mepc <= trappc; mcause <= cause; mtval <= 0; end
+else if(memmisal) mtval <= mtvaladdr;         // mtvaladdr = memalu
+```
+
+With this Gowin reports 100.06 MHz again. No program can see the late write: the first instruction of the handler reaches EX2, where CSRs are read, several cycles after it.
+
+`mepc` points at the ECALL itself, so a handler that wants to continue after it adds 4 to `mepc` before MRET:
 
 ```
 handler:
@@ -387,10 +413,22 @@ Venom32 runs the official [riscv-tests](https://github.com/riscv-software-src/ri
 | rv32uzbb (basic bit manipulation) | 18 / 18 ✅ |
 | rv32uzbs (single-bit) | 8 / 8 ✅ |
 
-The only failure is `ma_data`, which expects misaligned loads and stores (for example `lw` from address `0x1001`) to be done in hardware. Venom32 traps on them instead, which RISC-V allows; the rv32mi `lh-`, `lw-`, `sh-`, `sw-misaligned` and `ma_addr` tests (which accept a trap) pass.
+These six suites are the 89 / 90 in the README. The only failure is `ma_data`, which expects misaligned loads and stores (for example `lw` from address `0x1001`) to be done in hardware. Venom32 traps on them instead, which RISC-V allows.
+
+The machine-mode suite, rv32mi, is counted separately: 9 / 16 pass (`csr`, `lh-`, `lw-`, `sh-`, `sw-misaligned`, `ma_addr`, `sbreak`, `scall`, `zicntr`), which makes 98 / 106 with the six suites above. `lh-`, `lw-`, `sh-`, `sw-misaligned` and `ma_addr` accept a trap; `ma_addr` also compares `mtval` with the misaligned address. The other seven need parts of machine mode that Venom32 does not have (`illegal`, `instret_overflow`, `ma_fetch`, `mcsr`, `pmpaddr`, `shamt`) or do not build here (`breakpoint`).
 
 The rv32 `zext_h`, `sext_b` and `sext_h` tests reuse 64-bit test values. GNU as silently cuts them to 32 bits, Clang refuses them; a three-line change to `test_macros.h` (masking the inputs with `MASK_XLEN`, as the other macros already do) makes them build with Clang too.
 
 ### Timing and size
 
-The Gowin timing report gives an Fmax of about 88–100 MHz with Execute split into EX1/EX2, depending on placement (the board runs at 99 MHz, report 100.1 MHz; 76 MHz for the 7-stage version described here), on the Tang Nano 20K (the 8-bit Venom Extended reached 95 MHz). Moving the RAM into clocked block RAM first dropped it to 53 MHz, because a load's data went from the RAM through the LSU and forwarding into the ALU in one cycle. The Load Align stage split that path and brought it back to 63 MHz. Adding traps, the B and A extensions and branch prediction slowly pulled it down to 56 MHz; shortening the critical paths (SC result no longer forwarded from Memory, delayed predictor update, 3-cycle AMO, split ALU and forwarding decisions made one cycle early) brought it to 71.5 MHz. Working toward 100 MHz, `src/venom.sdc` now asks Gowin for a 10 ns clock and a long list of failing paths, which are grouped by where they start and end; the forwarding decisions were made fully one-hot, the multi-cycle flag precomputed and the JALR check moved off the branch comparator, which brought the report to about 73.5 MHz. The longest paths are now about 13.6 ns: forwarding → ALU → `memalu` and the slow ALU path, the ALU's `done` signal into `stall`, the JALR check into the redirect, and CSR writes. Precomputing the ALU's `done` signal and adding the Fetch 2 stage then removed the stall path and all paths that started at the RAM output. Precomputing the load-use stall (`preloadstall`, a flip-flop computed one cycle early), registering the AMO result (AMOs take 4 cycles), copying the slow ALU path's operands into `sa`/`sb` first, and selecting the ALU result one-hot (`exfastsel`, decided in Decode, with the multi-cycle and CSR results in the same AND-OR) brought it to about 74 MHz; with the return-address stack the report shows about **76 MHz** (the board runs at 69 MHz). The remaining walls toward 100 MHz are the slow ALU operations themselves (CPOP/CLZ/CTZ), the Execute stage (forwarding → ALU → result), the branch decision into the redirect, and the divider's inputs. The 32-bit adder uses the FPGA's fast carry chain (`a + b + cin`). The design uses about 5,400 logic cells (26%), about 1,600 registers, 32 of 46 block RAMs, one DSP block and one PLL of the GW2AR-18.
+The Gowin timing report gives an Fmax of **100.06 MHz** for the current version on the Tang Nano 20K (constraint 100 MHz, no failing paths, longest path 11 logic levels), and the board runs at 99 MHz. The number depends on placement: small changes have moved it between about 88 and 100 MHz (Place Option 2, Route Option 1). The longest paths are now the ALU result into `memalu`, the branch comparator into the redirect (`redir`) and the AMO result. The 32-bit adder uses the FPGA's fast carry chain (`a + b + cin`). The design uses about 5,400 logic cells (27%), about 1,900 registers, 33 of 46 block RAMs, two DSP blocks (one MULT36X36) and one PLL of the GW2AR-18.
+
+How the clock got here (the 8-bit Venom Extended reached 95 MHz):
+
+- **5 stages to 6.** Moving the RAM into clocked block RAM first dropped Fmax to 53 MHz, because a load's data went from the RAM through the LSU and forwarding into the ALU in one cycle. The Load Align stage split that path and brought it back to 63 MHz.
+- **56 → 71.5 MHz.** Adding traps, the B and A extensions and branch prediction slowly pulled it down to 56 MHz; shortening the critical paths (SC result no longer forwarded from Memory, delayed predictor update, 3-cycle AMO, split ALU and forwarding decisions made one cycle early) brought it to 71.5 MHz.
+- **73.5 MHz.** Working toward 100 MHz, `src/venom.sdc` now asks Gowin for a 10 ns clock and a long list of paths, which are grouped by where they start and end; the forwarding decisions were made fully one-hot, the multi-cycle flag precomputed and the JALR check moved off the branch comparator.
+- **7 stages, 76 MHz.** Precomputing the ALU's `done` signal and adding the Fetch 2 stage removed the stall path and all paths that started at the RAM output. Precomputing the load-use stall (`preloadstall`), registering the AMO result (AMOs take 4 cycles), copying the slow ALU path's operands into `sa`/`sb` first, and selecting the ALU result one-hot (`exfastsel`) brought it to about 74 MHz; with the return-address stack the report showed about 76 MHz (the board ran at 69 MHz).
+- **8 stages, 82 → 88 MHz.** Splitting Execute into EX1 and EX2 gave 82 MHz, and registering the MIN/MAX comparison at the start of the slow path (two comparators instead of four) 88 MHz.
+- **88–100 MHz.** Taking the branch outcome off the redirect address and registering the divider's sign correction (`qout`, `rout`, in the last division cycle) gave about 88–97 MHz depending on placement (the board ran at 93 MHz). The version with the misaligned-access trap reached 100.1 MHz, and the board went to 99 MHz.
+- **`mtval`.** Writing the address in the trap cycle dropped it to 83.4 MHz; writing it one cycle later from `memalu` (see [Traps](#traps)) brought it back to 100.06 MHz.
