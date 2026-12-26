@@ -15,7 +15,9 @@ module csr(
     output [31:0] mepcout,
     input [31:0] mtvaladdr,
     input memmisal,
-    input mret
+    input mret,
+    input mip,
+    output intrrequest
     );
     
     reg [63:0] mcycle;
@@ -30,6 +32,7 @@ module csr(
     reg [31:0] mcause;
     reg mstatusmie;
     reg mstatusmpie;
+    reg mietimer;
     
     localparam [11:0] MCYCLE = 12'hB00;
     localparam [11:0] MCYCLEH= 12'hB80;
@@ -45,6 +48,8 @@ module csr(
     localparam [11:0] MCAUSE = 12'h342;
     localparam [11:0] MTVAL  = 12'h343;
     localparam [11:0] MSTATUS =12'h300;
+    localparam [11:0] MIP    = 12'h344;
+    localparam [11:0] MIE     =12'h304;
 
     assign wr = en && ((f3[1:0] == 2'b01) || (uimm != 0));
     
@@ -59,6 +64,7 @@ module csr(
             mtval <= 0;
             mstatusmie <= 0;
             mstatusmpie <= 0;
+            mietimer <= 0;
         end
         else begin
             if(retire == 1) begin
@@ -91,6 +97,7 @@ module csr(
                                 mstatusmie <= newval[3];
                                 mstatusmpie<= newval[7];
                              end
+                    MIE:      mietimer <= newval[7];
                     default: ;
                 endcase
             end
@@ -109,6 +116,8 @@ module csr(
             MSCRATCH:            rdata = mscratch;
             MTVAL:               rdata = mtval;
             MSTATUS:             rdata = {19'd0, 2'b11, 3'd0, mstatusmpie, 3'd0, mstatusmie, 3'd0};
+            MIP:                 rdata = {24'd0, mip, 7'd0};
+            MIE:                 rdata = {24'd0, mietimer, 7'd0};
             default:             rdata = 32'd0;
         endcase
     end
@@ -120,4 +129,6 @@ module csr(
                     rdata;
     assign mtvecout = mtvec;
     assign mepcout = mepc;
+    assign intrrequest = mstatusmie && mietimer && mip;
+
 endmodule
