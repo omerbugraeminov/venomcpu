@@ -10,6 +10,10 @@ module datapath(
     input rxready,
     output rxclear
 );  
+    reg latimer;
+    reg [31:0] latimerdata;
+    reg [63:0] mtime, mtimegoal;
+    reg mip;
     reg memmisal;
     reg ex2misalload;
     reg ex2misalstore;
@@ -401,7 +405,7 @@ module datapath(
         .fastsel(ex2fastsel)
     );
     wire [31:0] loaddata;
-    assign lafinal = laload ? (lauart ? {30'd0, rxready, ubusy} : larx ? {24'd0, rxdata} : loaddata) : ladata;
+    assign lafinal = laload ? (lauart ? {30'd0, rxready, ubusy} : larx ? {24'd0, rxdata} : latimer ? latimerdata : loaddata) : ladata;
     lsu lsu(
         .clk(clk),
         .address(memalu),
@@ -539,10 +543,17 @@ module datapath(
         laload <= (memwbsel == 2'b01);
         lauart <= (memalu == 32'hFFF0);
         larx <= (memalu == 32'hFFF4);
+        latimer <= (memalu[31:4] == 28'hFFE);
+        case(memalu[3:2])
+            2'd0: latimerdata <= mtime[31:0];
+            2'd1: latimerdata <= mtime[63:32];
+            2'd2: latimerdata <= mtimegoal[31:0];
+            2'd3: latimerdata <= mtimegoal[63:32];
+        endcase
         if (reset)
-        laenable <= 0;
+            laenable <= 0;
         else 
-        laenable <= memwen && !amostall;
+            laenable <= memwen && !amostall;
     end
     always @(posedge clk) begin
         if (reset) begin
@@ -765,8 +776,24 @@ end
         .mepcout(mepcout),
         .mtvaladdr(memalu),
         .memmisal(memmisal),
-        .mret(ex2mret && !stall && !flush)
+        .mret(ex2mret && !stall && !flush),
+        .mip(mip)
     );
+    always @(posedge clk) begin
+        if(reset) begin
+            mtimegoal <= 64'hFFFFFFFFFFFFFFFF;
+            mip <= 0;
+            mtime <= 0;
+        end
+        else begin
+            mtime <= mtime + 1;
+            mip <= (mtime >= mtimegoal);
+            if(memsc == 0 && memstore == 1 && memalu == 32'hFFE8)
+                mtimegoal[31:0] <= memA;
+            if(memsc == 0 && memstore == 1 && memalu == 32'hFFEC)
+                mtimegoal[63:32] <= memA;
+        end
+    end
     always @(posedge clk) begin
         if(reset || flush) begin
             ex2wen <= 0;
