@@ -50,6 +50,7 @@ module csr(
     localparam [11:0] MSTATUS =12'h300;
     localparam [11:0] MIP    = 12'h344;
     localparam [11:0] MIE     =12'h304;
+    localparam [11:0] MISA    =12'h301;
 
     assign wr = en && ((f3[1:0] == 2'b01) || (uimm != 0));
     
@@ -118,6 +119,7 @@ module csr(
             MSTATUS:             rdata = {19'd0, 2'b11, 3'd0, mstatusmpie, 3'd0, mstatusmie, 3'd0};
             MIP:                 rdata = {24'd0, mip, 7'd0};
             MIE:                 rdata = {24'd0, mietimer, 7'd0};
+            MISA:                rdata = 32'h40001103;
             default:             rdata = 32'd0;
         endcase
     end
