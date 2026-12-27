@@ -76,6 +76,12 @@ module alu(
     reg rundiv;
     reg [5:0] clzv, ctzv, cpopv;
     reg [31:0] slowres;
+    reg [31:0] slowreg;
+    reg slowdone;
+    always @(posedge clk) begin
+        slowreg <= slowres;
+        slowdone <= !start;
+    end
     reg [31:0] polyres;
     reg [31:0] fastres;
     integer i, j, k;
@@ -169,7 +175,7 @@ module alu(
             ALUMULH, ALUMULHU, ALUMULHSU: polyres = multresult[63:32];
             ALUDIV, ALUDIVU: polyres = quotient;
             ALUREM, ALUREMU: polyres = divresult;
-            default: polyres = slowres;
+            default: polyres = slowreg;
         endcase
     end
     always @(*) begin
@@ -181,7 +187,7 @@ module alu(
         else if(rundiv)
             done = divdone;
         else
-            done = 1;
+            done = slowdone;
     end
 endmodule
     

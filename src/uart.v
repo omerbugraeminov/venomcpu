@@ -1,5 +1,5 @@
 module uarttx#(
-    parameter CLKSPERBIT = 859
+    parameter CLKSPERBIT = 111
     )(
     input clk,
     input reset,
@@ -44,7 +44,7 @@ module uarttx#(
     end
 endmodule
             
-module uartrx#(parameter CLKSPERBIT = 859)(
+module uartrx#(parameter CLKSPERBIT = 111)(
     input rx,
     input reset,
     input clk,

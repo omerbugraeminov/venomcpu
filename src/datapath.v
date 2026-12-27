@@ -10,9 +10,10 @@ module datapath(
     input rxready,
     output rxclear
 );  
+    reg [31:0] csrdatar;
     reg ex2irq;
     wire intrrequest;
-    reg latimer;
+    reg laram;
     reg [31:0] latimerdata;
     reg [63:0] mtime, mtimegoal;
     reg mip;
@@ -407,7 +408,7 @@ module datapath(
         .fastsel(ex2fastsel)
     );
     wire [31:0] loaddata;
-    assign lafinal = laload ? (lauart ? {30'd0, rxready, ubusy} : larx ? {24'd0, rxdata} : latimer ? latimerdata : loaddata) : ladata;
+    assign lafinal = laram ? loaddata : laload ? (lauart ? {30'd0, rxready, ubusy} : larx ? {24'd0, rxdata} : latimerdata) : ladata;
     lsu lsu(
         .clk(clk),
         .address(memalu),
@@ -545,7 +546,7 @@ module datapath(
         laload <= (memwbsel == 2'b01);
         lauart <= (memalu == 32'hFFF0);
         larx <= (memalu == 32'hFFF4);
-        latimer <= (memalu[31:4] == 28'hFFE);
+        laram <= (memwbsel == 2'b01) && (memalu != 32'hFFF0) && (memalu != 32'hFFF4) && (memalu[31:4] != 28'hFFE);
         case(memalu[3:2])
             2'd0: latimerdata <= mtime[31:0];
             2'd1: latimerdata <= mtime[63:32];
@@ -665,7 +666,7 @@ module datapath(
             expred <= isret ? 1'b1 : idpred;
             extarget <= isret ? rastop[15:0] : idtarget;
             exctr <= idctr;
-            exispoly <= (aluop >= 6'd10 && aluop <= 6'd17 || aluop >= 6'd18);
+            exispoly <= (aluop >= 6'd10 && aluop <= 6'd17 || aluop >= 6'd18 || csr);
         end
         else begin
             exA <= exfwdA;
@@ -685,7 +686,7 @@ end
             memf5 <= 0;
             memmisal <= 0;
         end else if (!amostall) begin
-            memalu <= ({32{ex2csr}} & csrdata) | aluresult;
+            memalu <= ({32{ex2csr}} & csrdatar) | aluresult;
             memdata <= ex2data;
             memA <= ex2fwdB;
             memout <= ex2out;
@@ -782,6 +783,7 @@ end
         .mip(mip),
         .intrrequest(intrrequest)
     );
+    always @(posedge clk) csrdatar <= csrdata;
     always @(posedge clk) begin
         if(reset) begin
             mtimegoal <= 64'hFFFFFFFFFFFFFFFF;

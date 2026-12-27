@@ -6,7 +6,7 @@ Everything you need to run C programs on Venom32.
 1. The board is flashed once with the **boot monitor** (`src/program0..3.hex`, built from `boot/monitor.c`). After reset it shows the Venom32 logo and a `venom>` prompt.
 2. Your C program is compiled -> `build/<name>.bin`.
 3. Venom Studio (or `tools/venomload.py`) sends the program over UART; Venom writes it to 0x1000 and runs it.
-4. When the program ends (`main` returns), control goes back to the monitor, so you can send a new program. If a program traps (misaligned access, `ecall`, `ebreak`), `lib/crt0.S` prints `*** trap: mcause=... mepc=...` and waits for a key.
+4. When the program ends (`main` returns), control goes back to the monitor, so you can send a new program. If a program traps (misaligned access, `ecall`, `ebreak`) and has no handler of its own, `lib/crt0.S` prints `*** trap: mcause=... mepc=...` and waits for a key.
 
 ## Memory map
 | Address | What |
@@ -14,6 +14,8 @@ Everything you need to run C programs on Venom32.
 | 0x0000 - 0x0FFF | boot monitor (must stay under 4 KB; the build stops if it does not) |
 | 0x1000 - 0xEFFF | user program (up to 56 KB) |
 | ... 0xFF00 | stack (grows down) |
+| 0xFFE0 / 0xFFE4 | timer: `mtime` low / high, read only (counts clock cycles) |
+| 0xFFE8 / 0xFFEC | timer: `mtimecmp` low / high; interrupt when `mtime` reaches it |
 | 0xFFF0 | UART: write = send, read = bit0 TX busy, bit1 RX byte ready |
 | 0xFFF4 | UART: read = received byte |
 
@@ -24,7 +26,7 @@ python sw/build.py sw/examples/echo.c     # -> sw/build/echo.bin
 python sw/build.py boot                   # monitor -> sw/build/boot_hex/program0..3.hex (copy to src/, rebuild in Gowin)
 ```
 On Linux, `./build.sh` does the same.
-Compiler: clang (RISC-V target), `-march=rv32ima_zicsr_zifencei_zba_zbb_zbs -O2 -mtune=sifive-7-series`. The `-mtune` option makes the compiler schedule instructions around Venom's pipeline stalls (CoreMark: 1.58 → 1.76 CoreMark/MHz).
+Compiler: clang (RISC-V target), `-march=rv32ima_zicsr_zifencei_zba_zbb_zbs -O2 -mtune=sifive-7-series`. The `-mtune` option makes the compiler schedule instructions around Venom's pipeline stalls (CoreMark: 1.56 → 1.73 CoreMark/MHz).
 
 ## Examples
 | File | What it does |
@@ -34,6 +36,7 @@ Compiler: clang (RISC-V target), `-march=rv32ima_zicsr_zifencei_zba_zbb_zbs -O2 
 | `examples/life.c` | **Game of Life** (160x120, wraps around) in a graphics window: `space` pause, `n` step, click to toggle cells, `r` random, `g` glider gun, `c` clear. Shows ms per generation. |
 | `examples/connect4.c` | **Connect Four against Venom**: a negamax / alpha-beta search; shows think time and positions per second. `+`/`-` search depth, `v` Venom moves, `n` new game. A pure CPU workout. |
 | `examples/raytracer.c` | **Ray tracer**: three shiny balls over a checkerboard with shadows and reflections, all in fixed point (multiply, divide, square root). `h` 160x120 / 320x240 / 640x480, `a` anti-aliasing. About 2 s at 160x120 on the board; shows rays per second. |
+| `examples/timer.c` | **Timer interrupt**: does one calculation with interrupts off and again with an interrupt every 2000 clocks (the results must match), then counts primes in `main` while the interrupt handler prints a line every second. `q` quits. Also shows how to set the timer and write a handler in C. |
 | `examples/echo.c` | Echoes what you type in upper case. |
 
 ## Boot monitor commands
@@ -71,7 +74,7 @@ If a program is already running, Venom Studio asks you to press **S1** (reset) o
 pip install pyserial
 python sw/tools/venomload.py COM4 sw/build/echo.bin
 ```
-PuTTY must be closed (only one program can use the COM port). The reset button (S1) restarts the monitor.
+The speed is `BAUD` in both tools; it must be the board's clock / `CLKSPERBIT` (`src/uart.v`), now 99,000,000 / 111 = 891,892. PuTTY must be closed (only one program can use the COM port). The reset button (S1) restarts the monitor.
 Type `run` (or press `R` on an empty line) to run the last program in memory again.
 
 ## Graphics (lib/gfx.h)
@@ -87,7 +90,7 @@ gfx_status("frame 12 ms");              // text under the picture
 gfx_event e;
 gfx_wait(&e);                           // e.type: 'M' click (e.b = button, e.x, e.y), 'K' key (e.b), 'C' closed
 ```
-`gfx_poll(&e)` checks for an event without waiting. Events only travel when the program asks for them, because Venom's UART receiver holds a single byte. At 115200 baud the link carries about 11 KB/s, so a 160x120 picture takes roughly half a second to arrive. Graphics programs need Venom Studio (`venomload.py` would print the packets as garbage).
+`gfx_poll(&e)` checks for an event without waiting. Events only travel when the program asks for them, because Venom's UART receiver holds a single byte. At 891892 baud the link carries about 89 KB/s (the old 115200 baud: 11 KB/s). Graphics programs need Venom Studio (`venomload.py` would print the packets as garbage).
 
 Every `.c` file in `lib/` is built into each program; code you don't call is left out (`--gc-sections`).
 

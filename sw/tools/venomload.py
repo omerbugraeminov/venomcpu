@@ -15,7 +15,7 @@ try:
 except ImportError:
     sys.exit("pyserial is missing. Run this first:  pip install pyserial")
 
-BAUD = 115200
+BAUD = 891892
 
 
 def upload(port, data):

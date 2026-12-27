@@ -27,7 +27,7 @@ try:
 except ImportError:
     serial = None
 
-BAUD = 115200
+BAUD = 891892
 MAX_PROGRAM = 0xE000  # largest program the monitor accepts (56 KB)
 BANNERS = (b"monitor ready", b"bootloader hazir")   # new monitor, old bootloader
 HERE = os.path.dirname(os.path.abspath(__file__))
