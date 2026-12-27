@@ -2,6 +2,8 @@
 
 Everything you need to run C programs on Venom32.
 
+Use this folder from the same release as the bitstream on your board, not from the latest commit: the serial speed (`BAUD`) and `CLK_HZ` must match the hardware. See [Get a release](../README.md#get-a-release).
+
 ## How it works
 1. The board is flashed once with the **boot monitor** (`src/program0..3.hex`, built from `boot/monitor.c`). After reset it shows the Venom32 logo and a `venom>` prompt.
 2. Your C program is compiled -> `build/<name>.bin`.

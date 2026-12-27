@@ -54,11 +54,24 @@ A 32-bit RISC-V core (**RV32IMAB_Zicsr_Zifencei**) written from scratch in Veril
 
 ## Getting started
 
+### Get a release
+
+To use Venom32, take a release, not the latest commit. The `venom32` branch is where development happens: a commit between releases can miss timing and compute wrong results on the board. Releases come in two models:
+
+| Model | Board clock |
+|---|---|
+| **Venom32-95** | 93 MHz |
+| **Venom32-100** | 99 MHz |
+
+1. Open the [Releases page](https://github.com/omerbugraeminov/venomcpu/releases) and find the newest release of your model: the one with the highest version among the titles that start with `Venom32-95` or `Venom32-100`. GitHub's "Latest" badge does not look at the model, so go by the title.
+2. Download its **Source code (zip)** under **Assets** and unpack it. With git, clone the repository and run `git checkout <tag>`, with the tag shown on the release.
+3. Follow the README inside that release. Serial speed, PLL settings and features differ between releases; the numbers below describe the branch you are reading.
+
 ### Tang Nano 20K
 
 Requires [Gowin EDA](https://www.gowinsemi.com/en/support/download_eda/) (Education edition is enough).
 
-1. Open `venom.gprj`. The device (`GW2AR-LV18QN88C8/I7`) and pins (`src/venom.cst`) are already set.
+1. Open `venom.gprj` from the release you downloaded. The device (`GW2AR-LV18QN88C8/I7`) and pins (`src/venom.cst`) are already set.
 2. Set **Project → Configuration → Synthesize → Top Module/Entity** to `top` (this setting is not stored in the repository).
 3. **Run All**, then load `impl/pnr/venom.fs` with Gowin Programmer or `openFPGALoader -b tangnano20k impl/pnr/venom.fs`.
 4. Open the board's USB serial port at 891892 baud (or start Venom Studio, below) and press S1: the monitor prints the Venom32 logo and a `venom>` prompt (type `help`).
@@ -83,7 +96,7 @@ Connect `uarttx` / `uartrx` from `src/uart.v` to your serial pins (or tie `ubusy
 
 ## Running C programs
 
-[`sw/`](sw/README.md) has the boot monitor source, a small library (`putc`, `getc`, `printf`, …), a linker script, examples and build/upload tools. Needs clang (LLVM) and Python with pyserial.
+[`sw/`](sw/README.md) has the boot monitor source, a small library (`putc`, `getc`, `printf`, …), a linker script, examples and build/upload tools. Needs clang (LLVM) and Python with pyserial. Use the `sw/` folder of the same [release](#get-a-release) as the bitstream on your board: the serial speed in the tools must match it.
 
 The easiest way is **Venom Studio** (`sw/VenomStudio.bat`, or `python sw/tools/venomstudio.py`): pick the COM port and a `.c` file, press **Build & Upload (F5)**, and talk to the program in its built-in terminal. Try `sw/examples/shell.c`, a small command line with `calc`, `bench` (cycles and IPC of small loops), `mandel`, memory `dump` / `peek` / `poke` and more, or `sw/examples/fractal.c`, a Mandelbrot explorer: Venom computes the picture and Venom Studio shows it in a graphics window (click to zoom). Any program can draw that way with `sw/lib/gfx.h`. `sw/examples/timer.c` shows the timer interrupt.
 
