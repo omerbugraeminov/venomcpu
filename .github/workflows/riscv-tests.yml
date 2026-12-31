@@ -1,0 +1,35 @@
+name: riscv-tests
+
+on:
+  push:
+    branches: [venom32]
+  pull_request:
+    branches: [venom32]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Get Venom32
+        uses: actions/checkout@v7
+
+      - name: Get riscv-tests
+        uses: actions/checkout@v7
+        with:
+          repository: riscv-software-src/riscv-tests
+          ref: 7cd98fb4c6c96ef2b9c98f232a3538d444eb089e
+          path: riscv-tests
+          submodules: true
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog clang lld llvm
+
+      - name: Run tests
+        run: python3 test/run_tests.py riscv-tests
