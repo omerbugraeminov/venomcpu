@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Ömer Buğra Eminov
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/omerbugraeminov/venomcpu
+
 // Venom Shell: a small command line for Venom32.
 // Build & upload it with Venom Studio, then type "help".
 //

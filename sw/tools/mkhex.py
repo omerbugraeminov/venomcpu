@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Ömer Buğra Eminov
+# SPDX-License-Identifier: GPL-3.0-only
+# Source: https://github.com/omerbugraeminov/venomcpu
+
 # Splits a .bin into Venom32's 4 byte lanes (program0..3.hex), padded to 64 KB
 import sys
 d = open(sys.argv[1], 'rb').read()

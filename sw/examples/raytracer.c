@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Ömer Buğra Eminov
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/omerbugraeminov/venomcpu
+
 // A ray tracer: three shiny balls over a checkerboard, with shadows and reflections.
 // Every pixel shoots a ray into the scene and follows its bounces, all in fixed point math
 // (multiplies, divisions and square roots). Venom works for a while, then you get a picture.

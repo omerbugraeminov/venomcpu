@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Ömer Buğra Eminov
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/omerbugraeminov/venomcpu
+
 // Venom32 monitor: the boot program at address 0 (must fit in 4 KB, programs load at 0x1000).
 // A small shell on the UART. It also speaks the upload protocol of Venom Studio / venomload.py:
 //   'V' + length (4 bytes, little-endian) + data  ->  'K' + byte sum (4 bytes)  -> run at 0x1000

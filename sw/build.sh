@@ -1,4 +1,8 @@
 #!/bin/bash
+# Copyright (c) 2026 Ömer Buğra Eminov
+# SPDX-License-Identifier: GPL-3.0-only
+# Source: https://github.com/omerbugraeminov/venomcpu
+
 # Usage: ./build.sh examples/echo.c     -> build/echo.bin (uploaded through the bootloader)
 #        ./build.sh boot                -> monitor (boot program) + program0..3.hex for src/
 set -e

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Ömer Buğra Eminov
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/omerbugraeminov/venomcpu
+
 // Connect Four against Venom. Venom searches the game tree (negamax with alpha-beta pruning)
 // and shows how many positions it looked at per second: a pure CPU workout.
 //

@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Ömer Buğra Eminov
+# SPDX-License-Identifier: GPL-3.0-only
+# Source: https://github.com/omerbugraeminov/venomcpu
+
 """Venom Studio: build, upload and talk to programs on Venom32 from one window.
 
 Run:  double-click sw/VenomStudio.bat

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Ömer Buğra Eminov
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/omerbugraeminov/venomcpu
+
 // Venom32 graphics over UART.
 //
 // A program draws into a picture that Venom Studio shows in its own window. The window opens by

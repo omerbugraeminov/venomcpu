@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Ömer Buğra Eminov
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/omerbugraeminov/venomcpu
+
 // Conway's Game of Life in a graphics window.
 //
 // Rules: a live cell with 2 or 3 live neighbours stays alive, a dead cell with exactly 3 comes

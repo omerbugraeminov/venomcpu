@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Ömer Buğra Eminov
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+// Source: https://github.com/omerbugraeminov/venomcpu
+
 // riscv-tests testbench: a test ends by writing to "tohost" (1 = pass)
 module tb;
     reg clk = 0;

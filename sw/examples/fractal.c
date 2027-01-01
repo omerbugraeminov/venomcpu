@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Ömer Buğra Eminov
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/omerbugraeminov/venomcpu
+
 // Mandelbrot explorer: Venom computes the picture, Venom Studio shows it in a window.
 //
 // left click   zoom in (x4) around the point

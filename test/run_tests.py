@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Ömer Buğra Eminov
+# SPDX-License-Identifier: CERN-OHL-S-2.0
+# Source: https://github.com/omerbugraeminov/venomcpu
+
 """Runs riscv-tests on Venom32 in Icarus Verilog.
 
 usage: python test/run_tests.py PATH_TO_RISCV_TESTS

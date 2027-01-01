@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Ömer Buğra Eminov
+// SPDX-License-Identifier: GPL-3.0-only
+// Source: https://github.com/omerbugraeminov/venomcpu
+
 // Timer interrupt demo.
 //
 // Part 1: does the same calculation twice, first with interrupts off, then with an interrupt

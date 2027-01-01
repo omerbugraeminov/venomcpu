@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Ömer Buğra Eminov
+// SPDX-License-Identifier: CERN-OHL-S-2.0
+// Source: https://github.com/omerbugraeminov/venomcpu
+
 module sub32bit(
     input [31:0] a,
     input [31:0] b,

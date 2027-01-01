@@ -1,3 +1,7 @@
+# Copyright (c) 2026 Ömer Buğra Eminov
+# SPDX-License-Identifier: GPL-3.0-only
+# Source: https://github.com/omerbugraeminov/venomcpu
+
 """Venom32 command-line loader: sends a .bin program to Venom32 over UART, then acts as a terminal.
 (For a window with build + upload + terminal, use Venom Studio: sw/VenomStudio.bat)
 
